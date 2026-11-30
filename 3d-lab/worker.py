@@ -1,12 +1,18 @@
-"""「從此有你」3D 紀念工作站：在這台有顯示卡的電腦上，向網站領任務，用 TRELLIS 把照片做成 3D 模型，再傳回去。
+"""「從此有你」3D 紀念工作站：向網站領任務，把照片做成 3D 模型，再傳回去。
+
+先用微軟放在 Hugging Face 上的 TRELLIS.2（品質較好，只看第一張照片，免費帳號一天約一隻）；
+它失敗或額度用完時，改用這台電腦 Docker 裡的舊版 TRELLIS（可以用多張照片，品質較差）。
 
 用法（在 3d-lab 資料夾）：
   python worker.py          一直執行，每 30 秒看有沒有新任務（Ctrl+C 結束）
   python worker.py --once   只處理一個任務就結束（測試用）
+  python worker.py --prod   連正式站（讀 worker.prod.env）
+  python worker.py --old    不用 TRELLIS.2，只用舊版
 
 設定放在同資料夾的 worker.env（不要放進版本控制）：
   SERVER=https://你的網站網址
   WORKER_TOKEN=和網站 Cloud Run 上設定的 WORKER_TOKEN 相同
+  HF_TOKEN=Hugging Face 的 Read token（TRELLIS.2 用；正式站也是讀 worker.env 裡的這一行）
 
 第一次處理沒有去背的照片時，TRELLIS 會自動下載去背模型（rembg 的 u2net，約 170 MB）到 models/u2net。
 """
@@ -25,15 +31,23 @@ JOBS = HERE / "jobs"
 IMAGE = "langlang-trellis"
 
 
-def load_env():
+def read_env(f: Path) -> dict:
     env = {}
-    # --prod：連正式站，讀 worker.prod.env；平常（本機測試站）讀 worker.env
-    f = HERE / ("worker.prod.env" if "--prod" in sys.argv else "worker.env")
     if f.exists():
         for line in f.read_text(encoding="utf-8").splitlines():
             if "=" in line and not line.strip().startswith("#"):
                 k, v = line.split("=", 1)
                 env[k.strip()] = v.strip()
+    return env
+
+
+def hf_token() -> str:
+    return os.environ.get("HF_TOKEN") or read_env(HERE / "worker.env").get("HF_TOKEN", "")
+
+
+def load_env():
+    # --prod：連正式站，讀 worker.prod.env；平常（本機測試站）讀 worker.env
+    env = read_env(HERE / ("worker.prod.env" if "--prod" in sys.argv else "worker.env"))
     server = (os.environ.get("SERVER") or env.get("SERVER", "")).rstrip("/")
     token = os.environ.get("WORKER_TOKEN") or env.get("WORKER_TOKEN", "")
     if not server or not token:
@@ -63,7 +77,49 @@ def ensure_docker():
     raise RuntimeError("Docker 沒有啟動")
 
 
+def make_model_t2(job_dir: Path) -> Path:
+    """用 Hugging Face 上微軟官方的 TRELLIS.2 Space 做第一張照片，再把貼圖改 JPEG、減面，跟阿福的示範模型同一套處理。"""
+    from gradio_client import Client, handle_file  # 只有用 TRELLIS.2 時才需要
+
+    token = hf_token()
+    if not token:
+        raise RuntimeError("worker.env 裡沒有 HF_TOKEN")
+    c = Client("microsoft/TRELLIS.2", token=token, verbose=False)
+    c.predict(api_name="/start_session")
+    img = c.predict(handle_file(str(job_dir / "p0.jpg")), api_name="/preprocess_image")
+    c.predict(handle_file(img), 0, "1024", api_name="/image_to_3d")
+    r = c.predict(150000, 2048, api_name="/extract_glb")
+    raw = job_dir / "raw2.glb"
+    shutil.copy(r[0] if isinstance(r, (list, tuple)) else r, raw)
+    slim = job_dir / "slim.glb"
+    env = {**os.environ, "PYTHONUTF8": "1"}
+    p = subprocess.run([sys.executable, str(HERE / "slim_glb.py"), str(raw), str(slim)], capture_output=True, encoding="utf-8", errors="replace", env=env)
+    if p.returncode != 0 or not slim.exists():
+        raise RuntimeError("TRELLIS.2 模型整理失敗")
+    final = job_dir / "final.glb"
+    npx = shutil.which("npx") or shutil.which("npx.cmd")
+    if npx:
+        # 減到約 3 成的面，手機載入比較快（gltf-transform 會改成交錯排列的頂點，網站讀取時已處理）
+        subprocess.run([npx, "-y", "@gltf-transform/cli@4.2.1", "simplify", str(slim), str(final), "--ratio", "0.3", "--error", "0.002"],
+                       capture_output=True, encoding="utf-8", errors="replace")
+    if not final.exists():
+        shutil.copy(slim, final)
+    return final
+
+
 def make_model(job_dir: Path, n: int) -> Path:
+    """先試 TRELLIS.2；失敗（額度用完、連線問題）就改用這台電腦的舊版 TRELLIS。"""
+    if "--old" not in sys.argv:
+        try:
+            log("用 TRELLIS.2（Hugging Face）製作…")
+            return make_model_t2(job_dir)
+        except Exception as e:  # noqa: BLE001
+            log(f"TRELLIS.2 沒有成功（{str(e)[:160]}），改用這台電腦的舊版 TRELLIS")
+    ensure_docker()
+    return make_model_old(job_dir, n)
+
+
+def make_model_old(job_dir: Path, n: int) -> Path:
     rel = job_dir.relative_to(HERE).as_posix()
     photos = [f"{rel}/p{i}.jpg" for i in range(n)]
     raw = f"{rel}/raw.glb"
@@ -99,7 +155,6 @@ def run_one(server, token) -> bool:
         for i in range(n):
             _, img = call(server, token, "GET", f"/api/worker/photo?id={jid}&i={i}")
             (job_dir / f"p{i}.jpg").write_bytes(img)
-        ensure_docker()
         t0 = time.time()
         final = make_model(job_dir, n)
         call(server, token, "POST", f"/api/worker/done?id={jid}", final.read_bytes(), "model/gltf-binary")
