@@ -172,13 +172,27 @@ export async function keepsakeToMemorial(uid: string, petId: string, memories: s
 }
 
 /** 工作站領下一個任務。太久沒回報的「製作中」視為工作站中斷，重新排隊。 */
-export async function claimNextMemorial(staleMs = 60 * 60 * 1000) {
+export async function claimNextMemorial(staleMs = 60 * 60 * 1000, now = Date.now()) {
   const all = await db().list<MemorialDoc>("memorials");
-  const stale = (m: MemorialDoc) => m.status === "製作中" && Date.now() - new Date(m.updatedAt).getTime() >= staleMs;
-  const next = all.filter((m) => m.status === "排隊中" || stale(m)).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
+  const stale = (m: MemorialDoc) => m.status === "製作中" && now - new Date(m.updatedAt).getTime() >= staleMs;
+  // 工作站要求晚點再做的，時間還沒到就先跳過
+  const ready = (m: MemorialDoc) => m.status === "排隊中" && (!m.retryAfter || new Date(m.retryAfter).getTime() <= now);
+  const next = all.filter((m) => ready(m) || stale(m)).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
   if (!next) return null;
   await updateMemorial(next.id, { status: "製作中" as MemorialStatus, error: "" });
   return next;
+}
+
+/** 工作站說「這個晚點再做」：放回排隊，指定的時間之前不會再被領走。 */
+export const MAX_RETRIES = 5;
+export async function retryMemorialLater(id: string, until: Date) {
+  const m = await getMemorial(id);
+  if (!m || m.status !== "製作中") return null;
+  const retries = (m.retries ?? 0) + 1;
+  // 一直做不出來就停下來讓飼主知道，不要無限排隊
+  if (retries > MAX_RETRIES) await updateMemorial(id, { status: "失敗", retries, retryAfter: "", error: "試了幾次都沒有做成功，請換一張站著、從側面拍到全身的照片再試一次" });
+  else await updateMemorial(id, { status: "排隊中", retryAfter: until.toISOString(), retries, error: "" });
+  return m;
 }
 /**
  * 刪除毛孩和跟牠有關的一切：醫療紀錄、回診和生活變動提醒、照顧日曆、生活變動清單、3D 紀念。

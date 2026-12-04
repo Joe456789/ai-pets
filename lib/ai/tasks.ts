@@ -123,3 +123,18 @@ export async function checkShapePhoto(scope: string, photo: AiPart): Promise<Sha
   const r = await generateJson({ scope, system, parts: [photo, { text: "請檢查這張照片。" }], schema: shapeSchema, temperature: 0 });
   return { ...r, ok: r.animal && r.standing && r.side && r.wholeBody };
 }
+
+/* 其他角度：只要是同一種姿勢（站著）就好，不要求從側面 */
+const standSchema = z.object({ animal: z.boolean(), standing: z.boolean(), rightAngle: z.boolean(), problem: z.string() });
+
+/** 檢查「生前 3D」的其他角度照片：要看得到一隻貓或狗、四隻腳站著（不是坐、趴、躺），而且大致是 angle 這個角度。 */
+export async function checkStandingPhoto(scope: string, photo: AiPart, angle: string): Promise<{ ok: boolean; problem: string }> {
+  const system = `${COMMON_RULES}
+工作：這張照片是重建貓狗 3D 模型用的「${angle}」角度照片。不同角度要是同一個姿勢，所以牠一定要站著。只判斷姿勢：
+- animal：畫面裡看得到一隻貓或狗（只有一隻）。從上面或下面拍、只看到背或肚子也算。
+- standing：四隻腳踩在地上站著。坐著、趴著、躺著、翻肚、被人抱著都是 false。從上面或下面拍時，看身體和腳的樣子判斷。
+- rightAngle：照片大致是從「${angle}」拍的（例如「上面」要從正上方往下看到背，「下面」要從低處往上看到肚子，「背面」要從後面看到屁股和尾巴）。「側面全身」看身體的方向、不看頭：身體大致橫向、看得到從胸口到屁股的長度就算 true，頭轉過來看鏡頭、稍微斜一點都沒關係，不用分左右。其他角度也是差不多就算 true，明顯拍成別的角度才是 false。
+- problem：有任何一項是 false，用一句溫和的白話說哪裡不行、怎麼重拍；都沒問題就填空字串。`;
+  const r = await generateJson({ scope, system, parts: [photo, { text: `請檢查這張「${angle}」照片。` }], schema: standSchema, temperature: 0 });
+  return { ok: r.animal && r.standing && r.rightAngle, problem: r.problem };
+}

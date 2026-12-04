@@ -44,3 +44,40 @@ describe("趁牠還在先留下 3D", () => {
     expect(JSON.stringify(memorialReadyCard("小白", "x"))).toContain("紀念");
   });
 });
+
+describe("工作站要求晚點再做", () => {
+  beforeEach(() => resetFileDb());
+  const mk = () => repo.createMemorial({ uid, petId: "p", petName: "小白", kind: "狗", heightCm: 50, photos: ["/files/s/a.jpg"], memories: "" });
+
+  it("放回排隊後，時間到之前不會被領走，時間到了才會", async () => {
+    const m = await mk();
+    expect((await repo.claimNextMemorial())?.id).toBe(m.id);
+    const until = new Date(Date.now() + 60 * 60 * 1000);
+    await repo.retryMemorialLater(m.id, until);
+    expect(await repo.getMemorial(m.id)).toMatchObject({ status: "排隊中", retries: 1 });
+    expect(await repo.claimNextMemorial()).toBeNull();
+    expect((await repo.claimNextMemorial(60 * 60 * 1000, until.getTime() + 1000))?.id).toBe(m.id);
+  });
+
+  it("後面排隊的不會被前面在等的擋住", async () => {
+    const a = await mk();
+    const b = await mk();
+    await repo.claimNextMemorial();
+    await repo.retryMemorialLater(a.id, new Date(Date.now() + 60 * 60 * 1000));
+    expect((await repo.claimNextMemorial())?.id).toBe(b.id);
+  });
+
+  it(`試超過 ${repo.MAX_RETRIES} 次就標成失敗，讓飼主知道`, async () => {
+    const m = await mk();
+    for (let i = 0; i <= repo.MAX_RETRIES; i++) {
+      await repo.claimNextMemorial(60 * 60 * 1000, Date.now() + 3 * 24 * 60 * 60 * 1000);
+      await repo.retryMemorialLater(m.id, new Date());
+    }
+    expect((await repo.getMemorial(m.id))?.status).toBe("失敗");
+  });
+
+  it("不是製作中的任務不能被放回排隊", async () => {
+    const m = await mk();
+    expect(await repo.retryMemorialLater(m.id, new Date())).toBeNull();
+  });
+});

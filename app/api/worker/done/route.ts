@@ -11,7 +11,8 @@ export async function POST(req: Request) {
   if (!m || m.status !== "製作中") return NextResponse.json({ error: "任務不存在或不是製作中" }, { status: 404 });
   try {
     const glb = await saveGlb(m.uid, Buffer.from(await req.arrayBuffer()));
-    await updateMemorial(m.id, { status: "完成", glb, error: "" });
+    const engine = new URL(req.url).searchParams.get("engine") ?? "";
+    await updateMemorial(m.id, { status: "完成", glb, error: "", retryAfter: "", ...(engine ? { engine: engine.slice(0, 20) } : {}) });
     await notifyMemorialReady(m.uid, m.petName, m.id, m.keepsake);
     return NextResponse.json({ ok: true });
   } catch (e) {

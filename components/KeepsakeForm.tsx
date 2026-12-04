@@ -1,20 +1,23 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { createKeepsakeAction } from "@/app/actions";
-import { ShapeWarning, useShapeCheck } from "@/components/ShapeWarning";
+import { checkShapePhotoAction, createKeepsakeAction } from "@/app/actions";
 import { shrinkImage } from "@/lib/clientImage";
 import { KEEPSAKE_MAX } from "@/lib/constants";
 
-/** 拍照模式的角度，第一個（側面全身）決定 3D 的身形，其他用來補臉和毛色。 */
+/**
+ * 六個角度全部必填，牠在每一張都要站著（坐著的話，從上面或下面看就像躺著，拼不起來）。
+ * 第一張（左側全身）決定 3D 的身形，其他用來補臉、背和肚子的樣子。
+ */
 const ANGLES = [
-  { name: "側面全身", tip: "牠站著，你在牠旁邊，四隻腳都看得到", must: true },
+  { name: "左側全身", tip: "站在牠的左邊，鏡頭和牠一樣高，頭、四隻腳和尾巴都要在畫面裡；3D 的身形照這張做" },
+  { name: "右側全身", tip: "繞到右邊，一樣拍到整隻" },
   { name: "正面", tip: "蹲低到牠眼睛的高度，拍到臉和前腳" },
-  { name: "另一側", tip: "繞到另一邊，一樣拍全身" },
-  { name: "背面", tip: "從後面拍，看得到尾巴和背上的毛色" },
-  { name: "斜前方", tip: "站在牠斜前面，拍到臉的側邊和身體" },
-  { name: "頭的側面", tip: "靠近一點，拍頭的側面，鼻子才會立體" },
+  { name: "背面", tip: "從後面拍，看得到屁股、後腳和尾巴" },
+  { name: "上面", tip: "站高一點，從牠正上方往下拍，看得到整個背" },
+  { name: "下面", tip: "手機貼近地面往上拍，看得到肚子和四隻腳" },
 ];
+type Problem = { label: string; text: string };
 const CANDIDATES = 12;
 
 /** 從影片平均抓出幾張畫面（全在手機上做，影片不會上傳）。 */
@@ -87,15 +90,31 @@ export function KeepsakeForm({ petId, name }: { petId: string; name: string }) {
   };
   const toggle = (i: number) => setPicked((cur) => (cur.includes(i) ? cur.filter((x) => x !== i) : cur.length < KEEPSAKE_MAX ? [...cur, i] : cur));
 
-  const chosen = mode === "photo" ? (shots[0] ? shots.filter((f): f is File => Boolean(f)) : []) : picked.map((i) => frames[i]);
-  const shape = useShapeCheck();
-  const first = chosen[0];
-  const { reset } = shape;
-  useEffect(() => reset(), [first, reset]);
-  const submit = (force = false) => start(async () => {
-    setError("");
+  const [problems, setProblems] = useState<Problem[]>([]);
+  // 照片模式要六個角度都拍；影片模式要挑滿六張
+  const chosen = mode === "photo" ? (shots.every(Boolean) ? (shots as File[]) : []) : picked.length === KEEPSAKE_MAX ? picked.map((i) => frames[i]) : [];
+  const missing = mode === "photo" ? ANGLES.filter((_, i) => !shots[i]).map((a) => a.name) : [];
+  const labelOf = (i: number) => (mode === "photo" ? ANGLES[i].name : `第 ${i + 1} 張畫面`);
+  useEffect(() => setProblems([]), [shots, picked, mode]);
+
+  /** 每張都讓 AI 看：第一張要是站著的側面全身，其他要是站著。檢查本身出錯時不擋人。 */
+  const checkAll = async (files: File[]) => {
+    const found = await Promise.all(files.map(async (f, i) => {
+      const form = new FormData();
+      form.set("photo", f);
+      // 左右對 3D 差不多，也不好分，兩張側面都只檢查「是側面全身」
+      if (i > 0) form.set("angle", mode === "photo" ? ANGLES[i].name.replace(/^[左右]側/, "側面") : "環繞影片的畫面");
+      const r = await checkShapePhotoAction(form);
+      return r.ok && !r.data.ok ? { label: labelOf(i), text: r.data.problem } : null;
+    }));
+    return found.filter((p): p is Problem => Boolean(p));
+  };
+
+  const submit = () => start(async () => {
+    setError(""); setProblems([]);
     const files = await Promise.all(chosen.map((f) => (mode === "photo" ? shrinkImage(f) : f)));
-    if (!(await shape.check(files[0], force))) return;
+    const bad = await checkAll(files);
+    if (bad.length) { setProblems(bad); return; }
     const form = new FormData();
     form.set("petId", petId);
     for (const f of files) form.append("photos", f);
@@ -112,9 +131,9 @@ export function KeepsakeForm({ petId, name }: { petId: string; name: string }) {
       </div>
 
       <ul className="points tiny photo-tips">
-        <li>找{name}比較放鬆的時候，<b>站著不動</b>最好，可以請家人拿零食吸引牠。</li>
-        <li>鏡頭和牠的眼睛差不多高，不要從上往下拍。光線充足、背景單純。</li>
-        <li>每個角度的姿勢要一樣，牠換了姿勢就從頭再拍。</li>
+        <li><b>六個角度都要拍，而且每一張牠都要站著</b>，不能坐、趴或躺。可以請家人拿零食讓牠站好不動。</li>
+        <li>六張要在同一次拍完，姿勢一樣；牠換了姿勢或坐下來，就從頭再拍。</li>
+        <li>光線充足、背景單純，黑色或深色的毛更需要亮一點。</li>
       </ul>
 
       {mode === "photo" ? (
@@ -126,7 +145,7 @@ export function KeepsakeForm({ petId, name }: { petId: string; name: string }) {
                 ? <img src={shotUrls[i]!} alt={a.name} style={{ width: 64, height: 64, objectFit: "cover", borderRadius: 10 }} />
                 : <span className="tiny" style={{ width: 64, height: 64, display: "grid", placeItems: "center", border: "1px dashed var(--line)", borderRadius: 10 }}>{i + 1}</span>}
               <div className="grow">
-                <b>{a.name}</b>{a.must ? <span className="tiny">（一定要，3D 的身形照這張做）</span> : <span className="tiny">（選填）</span>}
+                <b>{a.name}</b><span className="tiny">（必拍）</span>
                 <div className="tiny muted">{a.tip}</div>
               </div>
               <div className="stack" style={{ gap: 4 }}>
@@ -160,7 +179,7 @@ export function KeepsakeForm({ petId, name }: { petId: string; name: string }) {
           {reading && <p className="small muted">正在從影片挑畫面…</p>}
           {frames.length > 0 && (
             <>
-              <p className="tiny">點畫面可以選或取消（最多 {KEEPSAKE_MAX} 張），數字是點的順序。<b>1 號要是側面全身</b>，3D 的身形照它做；不對的話按「全部取消」，先點側面那張。</p>
+              <p className="tiny">點畫面可以選或取消，<b>要選滿 {KEEPSAKE_MAX} 張</b>，數字是點的順序。<b>1 號要是側面全身</b>，3D 的身形照它做；不對的話按「全部取消」，先點側面那張。每一張牠都要站著。</p>
               <button type="button" className="btn small" style={{ justifySelf: "start" }} onClick={() => setPicked([])}>全部取消</button>
               <div className="photo-grid">
                 {frameUrls.map((u, i) => u && (
@@ -178,9 +197,18 @@ export function KeepsakeForm({ petId, name }: { petId: string; name: string }) {
       )}
 
       {error && <p className="error-box">{error}</p>}
-      <ShapeWarning text={shape.warning} busy={pending} onAccept={() => { shape.accept(); submit(true); }} />
-      <button className="btn primary" disabled={pending || chosen.length < 2} onClick={() => submit()}>
-        {pending ? "檢查照片、上傳中…" : chosen.length < 2 ? "至少要 2 個角度（含側面全身）" : `用這 ${chosen.length} 張留下${name}的 3D`}
+      {problems.length > 0 && (
+        <div className="notice stack" style={{ gap: 6 }}>
+          <b>有 {problems.length} 張要重拍</b>
+          {problems.map((p) => <span className="small" key={p.label}><b>{p.label}</b>：{p.text}</span>)}
+          <span className="tiny">每一張牠都要站著，3D 才拼得起來。重拍這幾張後再送出。</span>
+        </div>
+      )}
+      <button className="btn primary" disabled={pending || chosen.length < KEEPSAKE_MAX} onClick={() => submit()}>
+        {pending ? "檢查照片、上傳中…"
+          : chosen.length === KEEPSAKE_MAX ? `用這 ${KEEPSAKE_MAX} 張留下${name}的 3D`
+          : mode === "photo" ? `還差 ${missing.length} 張：${missing.join("、")}`
+          : `還要再選 ${KEEPSAKE_MAX - picked.length} 張畫面`}
       </button>
       <p className="tiny">照片會送到我們的 3D 工作站，通常幾分鐘到幾小時內完成，做好用 LINE 通知你。照片只用來做牠的 3D，可以隨時連同毛孩資料一起刪除。重拍會取代舊的那一份。</p>
     </div>

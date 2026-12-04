@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { KEEPSAKE_MAX } from "@/lib/constants";
 import { z } from "zod";
 import { AiUnavailableError } from "@/lib/ai/gemini";
-import { checkShapePhoto, extractRecord, writeAssessReport, writeChangeNote, writeTribute } from "@/lib/ai/tasks";
+import { checkShapePhoto, checkStandingPhoto, extractRecord, writeAssessReport, writeChangeNote, writeTribute } from "@/lib/ai/tasks";
 import { currentUid, DemoReadOnly, endSession, NotSignedIn, requireWriter } from "@/lib/auth";
 import { lifetimeCost, type LifetimeCost } from "@/lib/lifetimeCost";
 import { deleteFileByUrl, readFileByUrl, savePhoto } from "@/lib/media";
@@ -364,7 +364,7 @@ export async function createKeepsakeAction(form: FormData): Promise<Result<strin
     if (!pet) return { ok: false, error: "找不到這隻毛孩" };
     if (pet.status !== "在世") return { ok: false, error: "牠已經離開了，請改用「紀念與告別」" };
     const files = form.getAll("photos").filter((f): f is File => f instanceof File && f.size > 0).slice(0, KEEPSAKE_MAX);
-    if (files.length < 2) return { ok: false, error: "至少要 2 個角度（第一張是側面全身）" };
+    if (files.length < KEEPSAKE_MAX) return { ok: false, error: `${KEEPSAKE_MAX} 個角度都要拍（左、右、前、後、上、下）` };
     const photos: string[] = [];
     for (const f of files) photos.push((await photoFrom(uid, f))!);
     const old = await repo.keepsakeOf(uid, pet.id);
@@ -400,8 +400,11 @@ export async function checkShapePhotoAction(form: FormData): Promise<Result<{ ok
     const f = form.get("photo");
     if (!(f instanceof File) || f.size === 0 || f.size > MAX_PHOTO || !f.type.startsWith("image/")) return { ok: false, error: "照片太大或格式不支援" };
     try {
-      const r = await checkShapePhoto(uid, { inlineData: { mimeType: f.type, data: Buffer.from(await f.arrayBuffer()).toString("base64") } });
-      return { ok: true, data: { ok: r.ok, problem: r.ok ? "" : r.problem || "這張不太適合，請換一張站著、從側面拍到全身的照片。" } };
+      const photo = { inlineData: { mimeType: f.type, data: Buffer.from(await f.arrayBuffer()).toString("base64") } };
+      // angle 沒給就是第一張（決定身形的側面全身）；其他角度只檢查是不是站著
+      const angle = String(form.get("angle") ?? "").slice(0, 20);
+      const r = angle ? await checkStandingPhoto(uid, photo, angle) : await checkShapePhoto(uid, photo);
+      return { ok: true, data: { ok: r.ok, problem: r.ok ? "" : r.problem || "這張不太適合，請等牠站好再拍一次。" } };
     } catch (e) {
       // 檢查失敗（AI 沒設定、額度用完、連線問題）就不擋人
       console.error("3D 照片檢查失敗", (e as Error).message);
@@ -451,7 +454,7 @@ export async function retryMemorialAction(id: string): Promise<Result> {
   try {
     const m = await ownMemorial(id);
     if (m.status !== "失敗") return { ok: false, error: "只有失敗的可以重新排隊" };
-    await repo.updateMemorial(m.id, { status: "排隊中", error: "" });
+    await repo.updateMemorial(m.id, { status: "排隊中", error: "", retries: 0, retryAfter: "" });
     revalidatePath(`/memorial/${m.id}`);
     return { ok: true, data: undefined };
   } catch (e) {
