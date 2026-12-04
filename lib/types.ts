@@ -211,6 +211,11 @@ export type MemorialDoc = {
   status: MemorialStatus;
   /** 毛孩還在時先留下的 3D（多角度照片或影片畫面）。離開後可以直接轉成紀念。 */
   keepsake?: boolean;
+  /** 工作站說要晚點再做（例如 TRELLIS.2 今天的免費額度用完），這個時間之前不會被領走。 */
+  retryAfter?: string;
+  retries?: number;
+  /** 用哪個模型做的：trellis2（Hugging Face 上的 TRELLIS.2）或 trellis（本機舊版）。 */
+  engine?: string;
   glb?: string;
   error?: string;
   shareToken?: string;

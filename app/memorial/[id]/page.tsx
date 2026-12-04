@@ -26,6 +26,10 @@ export default async function MemorialPage({ params, searchParams }: { params: P
   // 分享頁的訪客沒有登入，私人檔案要帶簽章才讀得到。
   const asset = (u: string) => (u.startsWith("/files/") && !owner ? signedUrl(u) : u);
   const keep = Boolean(m.keepsake);
+  // 工作站排到之後再做（例如 TRELLIS.2 今天的免費額度用完）
+  const later = m.status === "排隊中" && m.retryAfter && new Date(m.retryAfter) > new Date()
+    ? new Intl.DateTimeFormat("zh-TW", { timeZone: "Asia/Taipei", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(m.retryAfter))
+    : "";
   const years = keep ? "" : pet?.birth ? `${pet.birth.slice(0, 4)} — ${(pet.passedAt ?? m.createdAt).slice(0, 4)}` : "";
   const shareUrl = m.shareToken ? `${(process.env.APP_URL ?? "").replace(/\/$/, "")}/memorial/${m.id}?t=${m.shareToken}` : "";
 
@@ -40,7 +44,7 @@ export default async function MemorialPage({ params, searchParams }: { params: P
             <div className="stack" style={{ justifyItems: "center" }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               {m.photos[0] && <img src={asset(m.photos[0])} alt={`${m.petName}的照片`} style={{ width: 180, height: 180, objectFit: "cover", borderRadius: "50%", border: "4px solid rgba(255,255,255,.25)" }} />}
-              <span className="status-pill">{m.status === "失敗" ? "這次沒有做成功" : m.status === "製作中" ? "3D 工作站正在重建牠的樣子…" : "排隊中，輪到時就會開始製作"}</span>
+              <span className="status-pill">{m.status === "失敗" ? "這次沒有做成功" : m.status === "製作中" ? "3D 工作站正在重建牠的樣子…" : later ? `今天的製作量滿了，${later}之後會自動繼續` : "排隊中，輪到時就會開始製作"}</span>
               {m.status === "失敗" && <span className="small">{m.error}</span>}
               {m.status !== "失敗" && <span className="small" style={{ opacity: .8 }}>完成後會用 LINE 通知你。</span>}
             </div>

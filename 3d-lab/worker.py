@@ -1,13 +1,14 @@
 """「從此有你」3D 紀念工作站：向網站領任務，把照片做成 3D 模型，再傳回去。
 
-先用微軟放在 Hugging Face 上的 TRELLIS.2（品質較好，只看第一張照片，免費帳號一天約一隻）；
-它失敗或額度用完時，改用這台電腦 Docker 裡的舊版 TRELLIS（可以用多張照片，品質較差）。
+用微軟放在 Hugging Face 上的 TRELLIS.2（只看第一張照片，免費帳號一天約一隻）。
+它失敗時不改用舊版（舊版把多張不同姿勢的照片混在一起，做出來更差），而是把任務放回網站排隊：
+額度用完就等到隔天早上 9 點，其他錯誤 30 分鐘後再試；網站試超過 5 次會標成失敗。
 
 用法（在 3d-lab 資料夾）：
   python worker.py          一直執行，每 30 秒看有沒有新任務（Ctrl+C 結束）
   python worker.py --once   只處理一個任務就結束（測試用）
   python worker.py --prod   連正式站（讀 worker.prod.env）
-  python worker.py --old    不用 TRELLIS.2，只用舊版
+  python worker.py --old    改用這台電腦 Docker 裡的舊版 TRELLIS（可用多張照片，品質較差）
 
 設定放在同資料夾的 worker.env（不要放進版本控制）：
   SERVER=https://你的網站網址
@@ -16,6 +17,7 @@
 
 第一次處理沒有去背的照片時，TRELLIS 會自動下載去背模型（rembg 的 u2net，約 170 MB）到 models/u2net。
 """
+import datetime
 import json
 import os
 import shutil
@@ -87,8 +89,13 @@ def make_model_t2(job_dir: Path) -> Path:
     c = Client("microsoft/TRELLIS.2", token=token, verbose=False)
     c.predict(api_name="/start_session")
     img = c.predict(handle_file(str(job_dir / "p0.jpg")), api_name="/preprocess_image")
-    c.predict(handle_file(img), 0, "1024", api_name="/image_to_3d")
-    r = c.predict(150000, 2048, api_name="/extract_glb")
+    # 2026-12-02 起 Space 把「生成」和「匯出 GLB」合成 /generate_glb；參數照官方網頁的預設值，面數 15 萬、貼圖 2048
+    r = c.predict(
+        image=handle_file(img), seed=0, resolution="1024",
+        ss_guidance_strength=7.5, ss_guidance_rescale=0.7, ss_sampling_steps=12, ss_rescale_t=5.0,
+        shape_slat_guidance_strength=7.5, shape_slat_guidance_rescale=0.5, shape_slat_sampling_steps=12, shape_slat_rescale_t=3.0,
+        tex_slat_guidance_strength=1.0, tex_slat_guidance_rescale=0.0, tex_slat_sampling_steps=12, tex_slat_rescale_t=3.0,
+        decimation_target=150000, texture_size=2048, api_name="/generate_glb")
     raw = job_dir / "raw2.glb"
     shutil.copy(r[0] if isinstance(r, (list, tuple)) else r, raw)
     slim = job_dir / "slim.glb"
@@ -107,16 +114,35 @@ def make_model_t2(job_dir: Path) -> Path:
     return final
 
 
-def make_model(job_dir: Path, n: int) -> Path:
-    """先試 TRELLIS.2；失敗（額度用完、連線問題）就改用這台電腦的舊版 TRELLIS。"""
-    if "--old" not in sys.argv:
-        try:
-            log("用 TRELLIS.2（Hugging Face）製作…")
-            return make_model_t2(job_dir)
-        except Exception as e:  # noqa: BLE001
-            log(f"TRELLIS.2 沒有成功（{str(e)[:160]}），改用這台電腦的舊版 TRELLIS")
-    ensure_docker()
-    return make_model_old(job_dir, n)
+class TryLater(Exception):
+    """這個任務現在做不了，請網站晚點再派（until 是 datetime）。"""
+
+    def __init__(self, until, reason):
+        super().__init__(reason)
+        self.until = until
+
+
+def next_morning():
+    """台灣時間的下一個早上 9 點（Hugging Face 免費額度大約一天恢復一次）。"""
+    tw = datetime.timezone(datetime.timedelta(hours=8))
+    now = datetime.datetime.now(tw)
+    t = now.replace(hour=9, minute=0, second=0, microsecond=0)
+    return t if t > now else t + datetime.timedelta(days=1)
+
+
+def make_model(job_dir: Path, n: int):
+    """回傳 (模型檔, 用的模型)。TRELLIS.2 失敗就丟 TryLater，不改用舊版。"""
+    if "--old" in sys.argv:
+        ensure_docker()
+        return make_model_old(job_dir, n), "trellis"
+    log("用 TRELLIS.2（Hugging Face）製作…")
+    try:
+        return make_model_t2(job_dir), "trellis2"
+    except Exception as e:  # noqa: BLE001
+        msg = str(e)
+        if any(k in msg.lower() for k in ("quota", "zerogpu", "gpu duration", "exceeded", "rate limit")):
+            raise TryLater(next_morning(), f"TRELLIS.2 今天的免費額度用完了：{msg[:120]}") from e
+        raise TryLater(datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=30), f"TRELLIS.2 這次沒成功：{msg[:120]}") from e
 
 
 def make_model_old(job_dir: Path, n: int) -> Path:
@@ -156,10 +182,19 @@ def run_one(server, token) -> bool:
             _, img = call(server, token, "GET", f"/api/worker/photo?id={jid}&i={i}")
             (job_dir / f"p{i}.jpg").write_bytes(img)
         t0 = time.time()
-        final = make_model(job_dir, n)
-        call(server, token, "POST", f"/api/worker/done?id={jid}", final.read_bytes(), "model/gltf-binary")
-        log(f"完成 {jid}，花了 {time.time() - t0:.0f} 秒，已上傳並通知飼主")
+        final, engine = make_model(job_dir, n)
+        call(server, token, "POST", f"/api/worker/done?id={jid}&engine={engine}", final.read_bytes(), "model/gltf-binary")
+        name = "TRELLIS.2" if engine == "trellis2" else "舊版 TRELLIS"
+        log(f"完成 {jid}（{name}），花了 {time.time() - t0:.0f} 秒，已上傳並通知飼主")
         shutil.rmtree(job_dir, ignore_errors=True)  # 照片是私人資料，做完就刪
+    except TryLater as e:
+        shutil.rmtree(job_dir, ignore_errors=True)  # 照片是私人資料，之後會重新下載
+        when = e.until.astimezone(datetime.timezone(datetime.timedelta(hours=8))).strftime("%m/%d %H:%M")
+        log(f"{e}；放回排隊，{when}（台灣時間）之後再做")
+        try:
+            call(server, token, "POST", f"/api/worker/retry?id={jid}", json.dumps({"until": e.until.isoformat()}).encode())
+        except urllib.error.URLError:
+            pass  # 回報不到網站也沒關係：一小時沒消息，網站會自己把它放回排隊
     except Exception as e:  # noqa: BLE001
         msg = str(e) if any("\u4e00" <= ch <= "\u9fff" for ch in str(e)) else "製作時發生錯誤，請稍後再試"
         log(f"失敗 {jid}：{e}（記錄留在 {job_dir / 'make3d.log'}）")
