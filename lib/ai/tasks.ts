@@ -138,3 +138,31 @@ export async function checkStandingPhoto(scope: string, photo: AiPart, angle: st
   const r = await generateJson({ scope, system, parts: [photo, { text: `請檢查這張「${angle}」照片。` }], schema: standSchema, temperature: 0 });
   return { ok: r.animal && r.standing && r.rightAngle, problem: r.problem };
 }
+
+/* 生前 3D：飼主隨便上傳，AI 判斷每張是哪個角度 */
+export const PHOTO_ANGLES = ["側面", "正面", "背面", "上面", "下面", "其他"] as const;
+export type PhotoAngle = (typeof PHOTO_ANGLES)[number];
+const classifySchema = z.object({
+  animal: z.boolean(),
+  standing: z.boolean(),
+  angle: z.enum(PHOTO_ANGLES),
+  wholeBody: z.boolean(),
+  problem: z.string(),
+});
+export type PhotoCheck = z.infer<typeof classifySchema>;
+
+/** 判斷一張照片是從哪個角度拍的，以及牠是不是站著、有沒有拍到全身。只看構圖和姿勢，不評論健康。 */
+export async function classifyKeepsakePhoto(scope: string, photo: AiPart): Promise<PhotoCheck> {
+  const system = `${COMMON_RULES}
+工作：飼主為了重建貓狗 3D 模型，從不同角度拍了照片。判斷這張照片：
+- animal：畫面裡看得到一隻貓或狗（只有一隻）。從上面或下面拍、只看到背或肚子也算。
+- standing：四隻腳踩在地上站著。坐著、趴著、躺著、翻肚、被人抱著都是 false。從上面或下面拍時，看身體和腳的樣子判斷。
+- angle：從哪裡拍的，選一個：
+  側面＝身體大致橫向、看得到從胸口到屁股的長度（左右都算，頭轉過來看鏡頭、稍微斜一點也算）；
+  正面＝從牠前面拍，主要看到臉和胸口；背面＝從後面拍，主要看到屁股、後腳和尾巴；
+  上面＝從正上方往下拍，主要看到整個背；下面＝從低處往上拍，看得到肚子和四隻腳；
+  其他＝都不像（例如只拍到頭的特寫、太斜、看不出來）。
+- wholeBody：頭、四隻腳和尾巴大致都在畫面裡（上面、下面角度看得到整個身體輪廓就算）。
+- problem：牠不是站著、或看不到動物時，用一句溫和的白話說怎麼重拍；沒問題就填空字串。`;
+  return generateJson({ scope, system, parts: [photo, { text: "請判斷這張照片。" }], schema: classifySchema, temperature: 0 });
+}

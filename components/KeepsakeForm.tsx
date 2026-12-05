@@ -1,23 +1,25 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
-import { checkShapePhotoAction, createKeepsakeAction } from "@/app/actions";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import { checkShapePhotoAction, classifyKeepsakePhotoAction, createKeepsakeAction } from "@/app/actions";
 import { shrinkImage } from "@/lib/clientImage";
 import { KEEPSAKE_MAX } from "@/lib/constants";
+import { NEEDED, reviewAngles, type Slot } from "@/lib/keepsakeAngles";
 
 /**
- * 六個角度全部必填，牠在每一張都要站著（坐著的話，從上面或下面看就像躺著，拼不起來）。
- * 第一張（左側全身）決定 3D 的身形，其他用來補臉、背和肚子的樣子。
+ * 六個角度全部要有，牠在每一張都要站著（坐著的話，從上面或下面看就像躺著，拼不起來）。
+ * 飼主不用照順序拍：隨便上傳，AI 判斷每張是哪個角度，拍到全身的側面會自動排第一張（3D 的身形照它做）。
  */
-const ANGLES = [
-  { name: "左側全身", tip: "站在牠的左邊，鏡頭和牠一樣高，頭、四隻腳和尾巴都要在畫面裡；3D 的身形照這張做" },
-  { name: "右側全身", tip: "繞到右邊，一樣拍到整隻" },
+const HOW = [
+  { name: "側面（兩張）", tip: "左邊、右邊各一張，鏡頭和牠一樣高，頭、四隻腳和尾巴都要在畫面裡" },
   { name: "正面", tip: "蹲低到牠眼睛的高度，拍到臉和前腳" },
   { name: "背面", tip: "從後面拍，看得到屁股、後腳和尾巴" },
-  { name: "上面", tip: "站高一點，從牠正上方往下拍，看得到整個背" },
+  { name: "上面", tip: "站高一點，從正上方往下拍到整個背" },
   { name: "下面", tip: "手機貼近地面往上拍，看得到肚子和四隻腳" },
 ];
 type Problem = { label: string; text: string };
+type Shot = { id: number; file: File; check: Slot };
+let shotId = 0;
 const CANDIDATES = 12;
 
 /** 從影片平均抓出幾張畫面（全在手機上做，影片不會上傳）。 */
@@ -61,18 +63,35 @@ function usePreviews(files: (File | null)[]) {
 export function KeepsakeForm({ petId, name }: { petId: string; name: string }) {
   const router = useRouter();
   const [mode, setMode] = useState<"photo" | "video">("photo");
-  const [shots, setShots] = useState<(File | null)[]>(ANGLES.map(() => null));
+  const [shots, setShots] = useState<Shot[]>([]);
   const [frames, setFrames] = useState<File[]>([]);
   const [picked, setPicked] = useState<number[]>([]);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
-  const shotUrls = usePreviews(shots);
+  // 只有照片換了才重算，否則每次畫面更新都是新陣列，預覽會一直重建（曾造成 Maximum update depth exceeded）
+  const shotFiles = useMemo(() => shots.map((x) => x.file), [shots]);
+  const shotUrls = usePreviews(shotFiles);
   const [inLine, setInLine] = useState(false);
   useEffect(() => setInLine(/ Line\//i.test(navigator.userAgent)), []);
   const frameUrls = usePreviews(frames);
 
-  const setShot = (i: number, f: File | undefined) => setShots((cur) => cur.map((x, j) => (j === i ? f ?? null : x)));
+  /** 加入照片：先縮小，再讓 AI 判斷角度和姿勢（每張各自判斷，好了就顯示）。 */
+  const addShots = async (list: FileList | null) => {
+    const picked = Array.from(list ?? []).slice(0, KEEPSAKE_MAX - shots.length);
+    const added = await Promise.all(picked.map(async (f) => ({ id: ++shotId, file: await shrinkImage(f), check: undefined as Slot })));
+    setShots((cur) => [...cur, ...added].slice(0, KEEPSAKE_MAX));
+    for (const s of added) {
+      const form = new FormData();
+      form.set("photo", s.file);
+      classifyKeepsakePhotoAction(form).then(
+        (r) => setShots((cur) => cur.map((x) => (x.id === s.id ? { ...x, check: r.ok ? r.data : null } : x))),
+        () => setShots((cur) => cur.map((x) => (x.id === s.id ? { ...x, check: null } : x))),
+      );
+    }
+  };
+  const removeShot = (id: number) => setShots((cur) => cur.filter((x) => x.id !== id));
+  const review = reviewAngles(shots.map((x) => x.check));
 
   const readVideo = async (f: File | undefined) => {
     if (!f) return;
@@ -91,30 +110,32 @@ export function KeepsakeForm({ petId, name }: { petId: string; name: string }) {
   const toggle = (i: number) => setPicked((cur) => (cur.includes(i) ? cur.filter((x) => x !== i) : cur.length < KEEPSAKE_MAX ? [...cur, i] : cur));
 
   const [problems, setProblems] = useState<Problem[]>([]);
-  // 照片模式要六個角度都拍；影片模式要挑滿六張
-  const chosen = mode === "photo" ? (shots.every(Boolean) ? (shots as File[]) : []) : picked.length === KEEPSAKE_MAX ? picked.map((i) => frames[i]) : [];
-  const missing = mode === "photo" ? ANGLES.filter((_, i) => !shots[i]).map((a) => a.name) : [];
-  const labelOf = (i: number) => (mode === "photo" ? ANGLES[i].name : `第 ${i + 1} 張畫面`);
-  useEffect(() => setProblems([]), [shots, picked, mode]);
+  // 照片模式：六張都判斷好、角度齊全才能送；影片模式：要挑滿六張，送出前再檢查
+  const videoChosen = picked.length === KEEPSAKE_MAX ? picked.map((i) => frames[i]) : [];
+  const canSubmit = mode === "photo" ? review.ready : videoChosen.length === KEEPSAKE_MAX;
+  useEffect(() => setProblems([]), [picked, mode]);
 
-  /** 每張都讓 AI 看：第一張要是站著的側面全身，其他要是站著。檢查本身出錯時不擋人。 */
-  const checkAll = async (files: File[]) => {
+  /** 影片畫面：每張都讓 AI 看，第一張要是站著的側面全身，其他要是站著。檢查本身出錯時不擋人。 */
+  const checkFrames = async (files: File[]) => {
     const found = await Promise.all(files.map(async (f, i) => {
       const form = new FormData();
       form.set("photo", f);
-      // 左右對 3D 差不多，也不好分，兩張側面都只檢查「是側面全身」
-      if (i > 0) form.set("angle", mode === "photo" ? ANGLES[i].name.replace(/^[左右]側/, "側面") : "環繞影片的畫面");
+      if (i > 0) form.set("angle", "環繞影片的畫面");
       const r = await checkShapePhotoAction(form);
-      return r.ok && !r.data.ok ? { label: labelOf(i), text: r.data.problem } : null;
+      return r.ok && !r.data.ok ? { label: `第 ${i + 1} 張畫面`, text: r.data.problem } : null;
     }));
     return found.filter((p): p is Problem => Boolean(p));
   };
 
   const submit = () => start(async () => {
     setError(""); setProblems([]);
-    const files = await Promise.all(chosen.map((f) => (mode === "photo" ? shrinkImage(f) : f)));
-    const bad = await checkAll(files);
-    if (bad.length) { setProblems(bad); return; }
+    let files: File[];
+    if (mode === "photo") files = review.order.map((i) => shots[i].file);
+    else {
+      files = videoChosen;
+      const bad = await checkFrames(files);
+      if (bad.length) { setProblems(bad); return; }
+    }
     const form = new FormData();
     form.set("petId", petId);
     for (const f of files) form.append("photos", f);
@@ -126,40 +147,64 @@ export function KeepsakeForm({ petId, name }: { petId: string; name: string }) {
   return (
     <div className="card stack">
       <div className="row" role="tablist" style={{ gap: 6 }}>
-        <button className={`btn small ${mode === "photo" ? "primary" : ""}`} onClick={() => setMode("photo")}>照著指示拍照</button>
+        <button className={`btn small ${mode === "photo" ? "primary" : ""}`} onClick={() => setMode("photo")}>拍照片</button>
         <button className={`btn small ${mode === "video" ? "primary" : ""}`} onClick={() => setMode("video")}>錄一段影片</button>
       </div>
 
       <ul className="points tiny photo-tips">
-        <li><b>六個角度都要拍，而且每一張牠都要站著</b>，不能坐、趴或躺。可以請家人拿零食讓牠站好不動。</li>
+        <li><b>要有六個角度，而且每一張牠都要站著</b>，不能坐、趴或躺。可以請家人拿零食讓牠站好不動。不用照順序，拍好一起選就可以，AI 會自己分辨角度。</li>
         <li>六張要在同一次拍完，姿勢一樣；牠換了姿勢或坐下來，就從頭再拍。</li>
         <li>光線充足、背景單純，黑色或深色的毛更需要亮一點。</li>
       </ul>
 
       {mode === "photo" ? (
         <div className="stack">
-          {ANGLES.map((a, i) => (
-            <div className="row" key={a.name} style={{ gap: 10, alignItems: "center" }}>
-              {shotUrls[i]
-                // eslint-disable-next-line @next/next/no-img-element
-                ? <img src={shotUrls[i]!} alt={a.name} style={{ width: 64, height: 64, objectFit: "cover", borderRadius: 10 }} />
-                : <span className="tiny" style={{ width: 64, height: 64, display: "grid", placeItems: "center", border: "1px dashed var(--line)", borderRadius: 10 }}>{i + 1}</span>}
-              <div className="grow">
-                <b>{a.name}</b><span className="tiny">（必拍）</span>
-                <div className="tiny muted">{a.tip}</div>
-              </div>
-              <div className="stack" style={{ gap: 4 }}>
-                <label className="btn small">
-                  {shots[i] ? "重拍" : "拍照"}
-                  <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => { setShot(i, e.target.files?.[0]); e.target.value = ""; }} />
-                </label>
-                <label className="btn small">
-                  相簿
-                  <input type="file" accept="image/*" hidden onChange={(e) => { setShot(i, e.target.files?.[0]); e.target.value = ""; }} />
-                </label>
-              </div>
+          <details className="small">
+            <summary>要拍哪六個角度？</summary>
+            <ul className="points tiny" style={{ marginTop: 6 }}>
+              {HOW.map((h) => <li key={h.name}><b>{h.name}</b>：{h.tip}</li>)}
+            </ul>
+          </details>
+          {shots.length > 0 && (
+            <div className="photo-grid">
+              {shots.map((x, i) => {
+                const label = x.check === undefined ? "判斷中…" : x.check === null ? "無法判斷" : review.problems[i] ? "要重拍" : x.check.angle;
+                return (
+                  <div key={x.id} style={{ position: "relative" }}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {shotUrls[i] && <img src={shotUrls[i]!} alt={label} className={review.order[0] === i && review.ready ? "first" : ""} />}
+                    <span className={`badge ${review.problems[i] ? "bad" : x.check ? "good" : "muted"}`} style={{ position: "absolute", top: 4, left: 4 }}>{label}</span>
+                    <button type="button" className="btn small" style={{ position: "absolute", top: 4, right: 4, padding: "0 8px" }} aria-label="移除這張" onClick={() => removeShot(x.id)}>×</button>
+                  </div>
+                );
+              })}
             </div>
-          ))}
+          )}
+          {shots.some((_, i) => review.problems[i]) && (
+            <div className="notice stack" style={{ gap: 6 }}>
+              <b>有 {review.problems.filter(Boolean).length} 張要重拍</b>
+              {shots.map((x, i) => review.problems[i] && <span className="small" key={x.id}>第 {i + 1} 張：{review.problems[i]}</span>)}
+              <span className="tiny">按照片右上角的 × 移除，再補拍一張。</span>
+            </div>
+          )}
+          <p className="small">
+            {shots.length === 0 ? `還沒有照片，需要：${NEEDED.map((n) => (n.count > 1 ? `${n.angle} ×${n.count}` : n.angle)).join("、")}`
+              : review.pending ? `AI 正在判斷 ${review.pending} 張照片的角度…`
+              : review.missing.length ? `還缺：${review.missing.join("、")}${shots.length >= KEEPSAKE_MAX ? "。先按 × 移除多出來的同角度照片，再補拍缺的角度。" : ""}`
+              : review.ready ? "六個角度都有了，可以送出。" : `已選 ${shots.length} / ${KEEPSAKE_MAX} 張`}
+          </p>
+          {shots.length < KEEPSAKE_MAX && (
+            <div className="row" style={{ gap: 8 }}>
+              <label className="btn">
+                拍照
+                <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => { addShots(e.target.files); e.target.value = ""; }} />
+              </label>
+              <label className="btn">
+                從相簿選（可多選）
+                <input type="file" accept="image/*" multiple hidden onChange={(e) => { addShots(e.target.files); e.target.value = ""; }} />
+              </label>
+            </div>
+          )}
         </div>
       ) : (
         <div className="stack">
@@ -204,10 +249,10 @@ export function KeepsakeForm({ petId, name }: { petId: string; name: string }) {
           <span className="tiny">每一張牠都要站著，3D 才拼得起來。重拍這幾張後再送出。</span>
         </div>
       )}
-      <button className="btn primary" disabled={pending || chosen.length < KEEPSAKE_MAX} onClick={() => submit()}>
-        {pending ? "檢查照片、上傳中…"
-          : chosen.length === KEEPSAKE_MAX ? `用這 ${KEEPSAKE_MAX} 張留下${name}的 3D`
-          : mode === "photo" ? `還差 ${missing.length} 張：${missing.join("、")}`
+      <button className="btn primary" disabled={pending || !canSubmit} onClick={() => submit()}>
+        {pending ? "上傳中…"
+          : canSubmit ? `用這 ${KEEPSAKE_MAX} 張留下${name}的 3D`
+          : mode === "photo" ? (shots.length < KEEPSAKE_MAX ? `還要 ${KEEPSAKE_MAX - shots.length} 張照片` : "先處理上面的照片")
           : `還要再選 ${KEEPSAKE_MAX - picked.length} 張畫面`}
       </button>
       <p className="tiny">照片會送到我們的 3D 工作站，通常幾分鐘到幾小時內完成，做好用 LINE 通知你。照片只用來做牠的 3D，可以隨時連同毛孩資料一起刪除。重拍會取代舊的那一份。</p>
