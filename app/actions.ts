@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { KEEPSAKE_MAX } from "@/lib/constants";
 import { z } from "zod";
 import { AiUnavailableError } from "@/lib/ai/gemini";
-import { checkShapePhoto, checkStandingPhoto, extractRecord, writeAssessReport, writeChangeNote, writeTribute } from "@/lib/ai/tasks";
+import { checkShapePhoto, checkStandingPhoto, classifyKeepsakePhoto, type PhotoCheck, extractRecord, writeAssessReport, writeChangeNote, writeTribute } from "@/lib/ai/tasks";
 import { currentUid, DemoReadOnly, endSession, NotSignedIn, requireWriter } from "@/lib/auth";
 import { lifetimeCost, type LifetimeCost } from "@/lib/lifetimeCost";
 import { deleteFileByUrl, readFileByUrl, savePhoto } from "@/lib/media";
@@ -409,6 +409,26 @@ export async function checkShapePhotoAction(form: FormData): Promise<Result<{ ok
       // 檢查失敗（AI 沒設定、額度用完、連線問題）就不擋人
       console.error("3D 照片檢查失敗", (e as Error).message);
       return { ok: true, data: { ok: true, problem: "" } };
+    }
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/**
+ * 「幫牠留下 3D」：飼主隨便上傳照片，AI 判斷每張是哪個角度、牠有沒有站著。照片不存檔，只送給 AI 看。
+ * 檢查本身出錯時回傳 null，讓表單不要擋人。
+ */
+export async function classifyKeepsakePhotoAction(form: FormData): Promise<Result<PhotoCheck | null>> {
+  try {
+    const uid = await requireWriter();
+    const f = form.get("photo");
+    if (!(f instanceof File) || f.size === 0 || f.size > MAX_PHOTO || !f.type.startsWith("image/")) return { ok: false, error: "照片太大或格式不支援" };
+    try {
+      return { ok: true, data: await classifyKeepsakePhoto(uid, { inlineData: { mimeType: f.type, data: Buffer.from(await f.arrayBuffer()).toString("base64") } }) };
+    } catch (e) {
+      console.error("3D 照片角度判斷失敗", (e as Error).message);
+      return { ok: true, data: null };
     }
   } catch (e) {
     return fail(e);
