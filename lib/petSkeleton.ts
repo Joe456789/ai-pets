@@ -306,7 +306,7 @@ export function buildSkeleton(pos: Float32Array, rig: RigInfo, index: ArrayLike<
 
   // ── 坐下時骨盆要降到多低：身體後半往上仰之後，屁股最低點剛好碰到地板
   const P0 = rest[PELVIS];
-  const sitTh = 0.6;
+  const sitTh = SIT_TILT;
   let low = 0;
   for (let i = 0; i < n; i++) {
     if (W[i * 4 + 2] > 0.3 || Y(i) < kneeY || X(i) > xs || X(i) < P0.x - 0.15) continue;
@@ -342,6 +342,8 @@ export const restFrame = (): Frame => ({ sit: 0, phase: 0, amp: 0, stride: 0, tr
 export type Solved = { pos: V[]; q: Q[] };
 export const newSolved = (): Solved => ({ pos: BONES.map(() => V3()), q: BONES.map(() => new THREE.Quaternion()) });
 
+/** 坐下時屁股（骨盆）至少往上仰這麼多；坐下骨盆高度也照這個角度算，屁股才剛好碰地。 */
+const SIT_TILT = 1.0;
 const AY = V3(0, 1, 0), AZ = V3(0, 0, 1);
 const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
 const va = V3(), vb = V3(), vc = V3(), vd = V3(), ve = V3();
@@ -379,8 +381,10 @@ export function solvePose(s: Skel, f: Frame, out: Solved): Solved {
   const px = S0.x - D * Math.cos(ang);
   const sway = 0.05 * f.amp * Math.sin(f.phase * TAU);
 
+  // 身體長的（貓）前肩撐不高，整條背仰不起來；坐下時骨盆自己再多仰一點，後半身縮成坐姿
+  const curl = f.sit * Math.max(0, SIT_TILT - th);
   // 弓背：骨盆往下轉、胸往下轉（頭朝 +X，繞 Z 正轉是抬頭），中間的脊椎不動
-  rotY(q[PELVIS], -sway).multiply(qa.setFromAxisAngle(AZ, th + f.flex * 0.5));
+  rotY(q[PELVIS], -sway).multiply(qa.setFromAxisAngle(AZ, th + f.flex * 0.5 + curl));
   q[SPINE].setFromAxisAngle(AZ, th);
   rotY(q[CHEST], sway).multiply(qa.setFromAxisAngle(AZ, th - f.flex * 0.5 + 0.012 * Math.sin(f.breath)));
   p[PELVIS].set(px, py, P0.z);

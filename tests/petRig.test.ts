@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { newAnim, spring, stepAnim, triggerAct } from "@/lib/petAnim";
-import { analyzeRig, normalizeRig } from "@/lib/petRig";
+import { analyzeRig, copyNearestSkin, normalizeRig } from "@/lib/petRig";
+import { REGIONS } from "@/lib/furRegions";
+import { regionWeights } from "@/lib/petRecolor";
 import { BONES, buildSkeleton, newSolved, pawPosition, restFrame, solvePose } from "@/lib/petSkeleton";
 
 // 用方塊拼一隻假狗：身體、四隻腳、頭（+X 端、比較高）、下垂的尾巴（-X 端、不碰地）
@@ -68,12 +70,65 @@ describe("自動骨架", () => {
     expect(avg("body", 3)).toBeLessThan(0.2);
   });
 
+  it("身體沿 Z 的模型（一般 3D 模型臉朝 +Z）會轉成沿 X，再照常找腳和頭", () => {
+    const { pos, tags } = dog();
+    for (let i = 0; i < pos.length; i += 3) { const x = pos[i]; pos[i] = -pos[i + 2]; pos[i + 2] = x; } // 頭朝 +Z
+    const { flipped } = normalizeRig(pos);
+    const rig = analyzeRig(pos, flipped);
+    expect(rig.neck[0]).toBeGreaterThan(0);
+    expect(rig.tail[0]).toBeLessThan(0);
+    const legIds = new Set(tags.flatMap((t, i) => (["fl", "fr", "bl", "br"].includes(t) && pos[i * 3 + 1] < 0.2 ? [rig.weights[i * 4]] : [])));
+    expect(legIds).toEqual(new Set([1, 2, 3, 4]));
+  });
+
   it("頭朝 -X 的模型會自動轉過來", () => {
     expect(rigOf(false).rig.flipped).toBe(false);
     const m = rigOf(true);
     expect(m.rig.flipped).toBe(true);
     expect(m.rig.neck[0]).toBeGreaterThan(0);
     expect(m.rig.tail[0]).toBeLessThan(0);
+  });
+
+  it("依部位上色：每個點的部位比例加起來是 1，頭的點算頭、腳底的點算腳掌、背上的點算背", () => {
+    const { pos, tags } = dog();
+    const { flipped } = normalizeRig(pos);
+    const rig = analyzeRig(pos, flipped);
+    const skel = buildSkeleton(pos, rig, null);
+    const w = regionWeights(pos, skel.skinIndex, skel.skinWeight, skel);
+    const R = REGIONS.length, n = pos.length / 3;
+    const top = (i: number) => REGIONS[Array.from(w.slice(i * R, i * R + R)).reduce((b, v, k, a) => (v > a[b] ? k : b), 0)];
+    for (let i = 0; i < n; i++) expect(w.slice(i * R, i * R + R).reduce((a, v) => a + v, 0)).toBeCloseTo(1, 3);
+    const share = (tag: string, want: string[], cond = (_i: number) => true) => {
+      const idx = tags.flatMap((t, i) => (t === tag && cond(i) ? [i] : []));
+      return idx.filter((i) => want.includes(top(i))).length / idx.length;
+    };
+    // 假狗的頭直接黏在身體前面，下半截其實是脖子/胸口，只看上半截
+    expect(share("head", ["head", "muzzle"], (i) => pos[i * 3 + 1] > 0.9)).toBeGreaterThan(0.7);
+    expect(share("fl", ["frontPaw"], (i) => pos[i * 3 + 1] < 0.03)).toBeGreaterThan(0.7);
+    expect(share("body", ["back"], (i) => pos[i * 3 + 1] > 0.7 && Math.abs(pos[i * 3]) < 0.2)).toBeGreaterThan(0.7);
+  });
+
+  it("後腳跟凸出到腳掌後面也算腳，不會被當成身體", () => {
+    const { pos } = dog();
+    const heel: number[] = [];
+    for (let i = 0; i <= 3; i++) for (let j = 0; j <= 3; j++) heel.push(-0.45 + 0.012 * i, 0.06 + 0.04 * j, 0.09); // 左後腳跟，在腳掌後面
+    const all = new Float32Array([...pos, ...heel]);
+    const { flipped } = normalizeRig(all);
+    const rig = analyzeRig(all, flipped);
+    const n0 = pos.length / 3;
+    for (let i = n0; i < all.length / 3; i++) expect(rig.weights[i * 4 + 1]).toBeGreaterThan(0.5);
+  });
+
+  it("眼睛等零件跟身體做一樣的轉換，並抄最近身體點的蒙皮", () => {
+    const { pos } = dog();
+    for (let i = 0; i < pos.length; i += 3) { const x = pos[i]; pos[i] = -pos[i + 2]; pos[i + 2] = x; } // 頭朝 +Z
+    const eye = pos.slice(0, 3); // 跟身體第 0 點同位置
+    const { flipped } = normalizeRig(pos, [eye]);
+    expect(Array.from(eye)).toEqual(Array.from(pos.slice(0, 3)));
+    const rig = analyzeRig(pos, flipped);
+    const skel = buildSkeleton(pos, rig, null);
+    const sk = copyNearestSkin(pos, skel.skinIndex, skel.skinWeight, eye);
+    expect(Array.from(sk.skinIndex)).toEqual(Array.from(skel.skinIndex.slice(0, 4)));
   });
 });
 

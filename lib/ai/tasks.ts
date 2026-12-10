@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { generateJson, type AiPart } from "@/lib/ai/gemini";
+import { generateJsonOpenAI, openaiConfigured } from "@/lib/ai/openai";
+import { REGION_HINT, REGIONS } from "@/lib/furRegions";
 import { findBannedClaim } from "@/lib/ai/guard";
 import type { LifetimeCost } from "@/lib/lifetimeCost";
 import type { AssessAnswers, AssessReport, ChangeAnswers, ChangePlan, ReadinessResult, RecordDraft } from "@/lib/types";
@@ -165,4 +167,28 @@ export async function classifyKeepsakePhoto(scope: string, photo: AiPart): Promi
 - wholeBody：頭、四隻腳和尾巴大致都在畫面裡（上面、下面角度看得到整個身體輪廓就算）。
 - problem：牠不是站著、或看不到動物時，用一句溫和的白話說怎麼重拍；沒問題就填空字串。`;
   return generateJson({ scope, system, parts: [photo, { text: "請判斷這張照片。" }], schema: classifySchema, temperature: 0 });
+}
+
+/* 換毛色：只請 AI 指出照片裡「哪一塊是哪個部位」，顏色由程式從那塊的像素算，比 AI 直接報色碼準 */
+const box = z.array(z.number()).length(4).describe("[ymin, xmin, ymax, xmax]，0 到 1000");
+const furSchema = z.object({
+  pet: z.boolean().describe("畫面主角是一隻貓或狗"),
+  view: z.enum(["left", "right", "front", "back", "other"]).describe("看到的是牠的哪一面"),
+  parts: z.array(z.object({ part: z.enum(REGIONS), box })),
+});
+export type FurParts = z.infer<typeof furSchema>;
+
+export async function locateFur(scope: string, photo: AiPart): Promise<FurParts> {
+  const system = `${COMMON_RULES}
+工作：這張照片要用來把 3D 貓狗模型的每個部位換成牠真正的毛色。你只標出部位的位置，不要判斷色碼。
+框的格式是 [ymin, xmin, ymax, xmax]，數值 0 到 1000（相對於整張照片）。
+- pet：畫面主角是一隻貓或狗（只有一隻）就是 true，貓也算。
+- view：照片看到的是牠的左側、右側、正面、背面，都不是就填 other。
+- parts：照片裡「看得到」的部位，每個部位畫一個框（同一個部位在兩處都看得到，例如兩隻前腳，可以各畫一個）。看不到或被擋住的部位不要填。
+  框要「小而準」：只框住那個部位自己的毛，不要包到別的部位、背景、項圈、衣服、人手、眼睛或舌頭。寧可框小一點。
+  部位：
+${REGIONS.map((r) => `  - ${r}：${REGION_HINT[r]}`).join("\n")}`;
+  const req = { scope, system, parts: [photo, { text: "請標出這隻毛孩看得到的每個部位。" }], schema: furSchema, temperature: 0 };
+  // 有設 OPENAI_API_KEY 就用 OpenAI，否則用 Gemini
+  return openaiConfigured() ? generateJsonOpenAI(req) : generateJson(req);
 }
