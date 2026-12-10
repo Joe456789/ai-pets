@@ -27,12 +27,22 @@ const smooth = (a: number, b: number, x: number) => {
 };
 
 /** 把模型放正：腳底在 0、高度 1、中心在原點、頭朝 +X。直接改 pos。 */
-export function normalizeRig(pos: Float32Array): { flipped: boolean; scale: number } {
+/** extra：同一隻的其他零件（眼睛、鬍鬚），套用一模一樣的轉換，但不參與判斷方向和大小。 */
+export function normalizeRig(pos: Float32Array, extra: Float32Array[] = []): { flipped: boolean; scale: number } {
   const n = pos.length / 3;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-  for (let i = 0; i < n; i++) {
-    const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
-    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+  const bounds = () => {
+    x0 = y0 = z0 = Infinity; x1 = y1 = z1 = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+    }
+  };
+  bounds();
+  // 從上面看，站著的貓狗身體一定比較長；身體沿 Z（一般 3D 模型臉朝 +Z）就繞 Y 轉 90 度變成沿 X
+  if (z1 - z0 > x1 - x0) {
+    for (const p of [pos, ...extra]) for (let i = 0; i < p.length; i += 3) { const x = p[i]; p[i] = p[i + 2]; p[i + 2] = -x; }
+    bounds();
   }
   const s = 1 / (y1 - y0);
   const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
@@ -45,15 +55,32 @@ export function normalizeRig(pos: Float32Array): { flipped: boolean; scale: numb
     if (x < x0 + 0.22 * L) topMinus = Math.max(topMinus, y);
   }
   const flipped = topMinus > topPlus;
-  for (let i = 0; i < n; i++) {
-    let x = (pos[i * 3] - cx) * s;
-    let z = (pos[i * 3 + 2] - cz) * s;
+  for (const p of [pos, ...extra]) for (let i = 0; i < p.length; i += 3) {
+    let x = (p[i] - cx) * s;
+    let z = (p[i + 2] - cz) * s;
     if (flipped) { x = -x; z = -z; }
-    pos[i * 3] = x;
-    pos[i * 3 + 1] = (pos[i * 3 + 1] - y0) * s;
-    pos[i * 3 + 2] = z;
+    p[i] = x;
+    p[i + 1] = (p[i + 1] - y0) * s;
+    p[i + 2] = z;
   }
   return { flipped, scale: s };
+}
+
+/** 零件不另外綁骨頭：每個點照抄離它最近的身體點的蒙皮，眼睛就跟著頭、鬍鬚跟著嘴。 */
+export function copyNearestSkin(body: Float32Array, idx: ArrayLike<number>, w: ArrayLike<number>, part: Float32Array) {
+  const n = part.length / 3, nb = body.length / 3;
+  const pi = new Uint16Array(n * 4), pw = new Float32Array(n * 4);
+  // shortcut: 逐點暴力找最近點（零件幾千點×身體幾萬點約 0.1 秒），零件很大時再改用空間格子
+  for (let i = 0; i < n; i++) {
+    const x = part[i * 3], y = part[i * 3 + 1], z = part[i * 3 + 2];
+    let best = 0, bd = Infinity;
+    for (let j = 0; j < nb; j++) {
+      const dx = body[j * 3] - x, dy = body[j * 3 + 1] - y, dz = body[j * 3 + 2] - z, d = dx * dx + dy * dy + dz * dz;
+      if (d < bd) { bd = d; best = j; }
+    }
+    for (let k = 0; k < 4; k++) { pi[i * 4 + k] = idx[best * 4 + k]; pw[i * 4 + k] = w[best * 4 + k]; }
+  }
+  return { skinIndex: pi, skinWeight: pw };
 }
 
 /** pos 必須已經 normalizeRig 過。 */
@@ -118,11 +145,14 @@ export function analyzeRig(pos: Float32Array, flipped = false): RigInfo {
     const legX = g === 0 ? frontX : backX;
     // 腳：肚子以下全權重，到臀部高度慢慢淡出；只算靠近腳的那一段 x
     const nearLeg = smooth(reach * 1.6, reach, Math.abs(x - legX));
-    const legW = smooth(hipY, belly - 0.04, y) * nearLeg * smooth(lx0 - 0.06, lx0 - 0.01, x);
-    const side = z > zMid[g] ? 0 : 1;
-    const id = legW > 0.001 ? 1 + g * 2 + side : 0;
     // 尾巴根部附近只算比較高的點（避開後腳跟）；再往後就不管高度都是尾巴（垂到地上的尾巴尖）
     const tailW = smooth(tail[0], tail[0] - 0.12 * L, x) * Math.max(smooth(belly * 0.4, belly * 0.8, y), smooth(tail[0] - 0.05, tail[0] - 0.12, x));
+    // 腳掌後面的點原本一律淡出（避開下垂的尾巴），但大狗的後腳跟會凸出到腳掌後面；
+    // 尾巴在正中間、腳跟在兩側，所以離中線夠遠又沒被尾巴拿走的點還是算腳
+    const heel = smooth(0.03, 0.07, Math.abs(z - zMid[g])) * (1 - tailW);
+    const legW = smooth(hipY, belly - 0.04, y) * nearLeg * Math.max(smooth(lx0 - 0.06, lx0 - 0.01, x), heel);
+    const side = z > zMid[g] ? 0 : 1;
+    const id = legW > 0.001 ? 1 + g * 2 + side : 0;
     const headW = smooth(neck[0] - 0.04 * L, neck[0] + 0.1 * L, x) * smooth(belly, hipY + 0.05, y);
     weights[i * 4] = id;
     weights[i * 4 + 1] = legW;

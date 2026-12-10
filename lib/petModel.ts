@@ -1,7 +1,7 @@
 "use client";
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { analyzeRig, normalizeRig, type RigInfo } from "@/lib/petRig";
+import { analyzeRig, copyNearestSkin, normalizeRig, type RigInfo } from "@/lib/petRig";
 import { BONES, PARENT, buildSkeleton, newSolved, solvePose, type Frame, type Skel } from "@/lib/petSkeleton";
 
 export type PetModel = {
@@ -26,17 +26,36 @@ function positionsOf(geo: THREE.BufferGeometry) {
   return arr;
 }
 
+type Part = { geo: THREE.BufferGeometry; arr: Float32Array; old: THREE.MeshStandardMaterial };
+
+/** 模型分成好幾塊時（身體、眼睛、鬍鬚），點最多的那塊當身體，其他是零件。都轉成世界座標。 */
+function partsOf(root: THREE.Object3D): { body: Part; extras: Part[] } {
+  const parts: Part[] = [];
+  root.updateWorldMatrix(true, true);
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    const geo = (m.geometry as THREE.BufferGeometry).clone().applyMatrix4(m.matrixWorld);
+    parts.push({ geo, arr: positionsOf(geo), old: (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial });
+  });
+  if (!parts.length) throw new Error("模型裡沒有網格");
+  parts.sort((a, b) => b.arr.length - a.arr.length);
+  return { body: parts[0], extras: parts.slice(1) };
+}
+
+/** 照片模型的貼圖本身已經有光影；不再另外打光，顏色才會跟原本一樣。透明度設定照抄（鬍鬚常是半透明貼圖）。 */
+function basicMat(old: THREE.MeshStandardMaterial) {
+  const mat = new THREE.MeshBasicMaterial({ map: old.map ?? null, color: old.map ? 0xffffff : old.color, transparent: old.transparent, alphaTest: old.alphaTest, side: old.side, opacity: old.opacity });
+  if (mat.map) { mat.map.colorSpace = THREE.SRGBColorSpace; mat.map.anisotropy = 8; }
+  return mat;
+}
+
 /** 讀進 GLB、放正、自動建立骨架和蒙皮，回傳可以擺姿勢的模型（身高 1、頭朝 +X、腳底 y=0）。 */
 export async function loadPetModel(url: string): Promise<PetModel> {
   const gltf = await new GLTFLoader().loadAsync(url);
-  let src: THREE.Mesh | null = null;
-  gltf.scene.traverse((o) => { if (!src && (o as THREE.Mesh).isMesh) src = o as THREE.Mesh; });
-  if (!src) throw new Error("模型裡沒有網格");
-  const found = src as THREE.Mesh;
-  found.updateWorldMatrix(true, false);
-  const geo = (found.geometry as THREE.BufferGeometry).clone().applyMatrix4(found.matrixWorld);
-  const arr = positionsOf(geo);
-  const { flipped } = normalizeRig(arr);
+  const { body, extras } = partsOf(gltf.scene);
+  const { geo, arr } = body;
+  const { flipped } = normalizeRig(arr, extras.map((p) => p.arr));
   geo.setAttribute("position", new THREE.BufferAttribute(arr, 3));
   geo.deleteAttribute("normal");
   geo.computeBoundingBox();
@@ -46,10 +65,7 @@ export async function loadPetModel(url: string): Promise<PetModel> {
   geo.setAttribute("skinIndex", new THREE.BufferAttribute(skel.skinIndex, 4));
   geo.setAttribute("skinWeight", new THREE.BufferAttribute(skel.skinWeight, 4));
 
-  const old = found.material as THREE.MeshStandardMaterial;
-  // 貼圖是從照片來的，本身已經有光影；不再另外打光，顏色才會跟原本的照片一樣
-  const mat = new THREE.MeshBasicMaterial({ map: old.map ?? null });
-  if (mat.map) { mat.map.colorSpace = THREE.SRGBColorSpace; mat.map.anisotropy = 8; }
+  const mat = basicMat(body.old);
 
   // 骨頭：站姿時都不旋轉，只有位置
   const bones = BONES.map((name) => { const b = new THREE.Bone(); b.name = name; return b; });
@@ -62,6 +78,20 @@ export async function loadPetModel(url: string): Promise<PetModel> {
   bones[0].updateMatrixWorld(true);
   mesh.bind(new THREE.Skeleton(bones));
   mesh.frustumCulled = false; // 變形後的範圍跟原本不同，不要被誤判看不到
+
+  // 眼睛、鬍鬚等零件：掛在身體底下、共用同一副骨架
+  const parts = extras.map((p) => {
+    p.geo.setAttribute("position", new THREE.BufferAttribute(p.arr, 3));
+    p.geo.deleteAttribute("normal");
+    const sk = copyNearestSkin(arr, skel.skinIndex, skel.skinWeight, p.arr);
+    p.geo.setAttribute("skinIndex", new THREE.BufferAttribute(sk.skinIndex, 4));
+    p.geo.setAttribute("skinWeight", new THREE.BufferAttribute(sk.skinWeight, 4));
+    const pm = new THREE.SkinnedMesh(p.geo, basicMat(p.old));
+    pm.bind(mesh.skeleton, mesh.bindMatrix);
+    pm.frustumCulled = false;
+    mesh.add(pm);
+    return pm;
+  });
 
   const solved = newSolved();
   const inv = new THREE.Quaternion();
@@ -77,7 +107,10 @@ export async function loadPetModel(url: string): Promise<PetModel> {
       for (let i = 1; i < bones.length; i++) bones[i].quaternion.copy(inv.copy(solved.q[PARENT[i]]).invert()).multiply(solved.q[i]);
     },
     mouth: (out) => out.copy(skel.mouth).sub(skel.rest[head]).applyMatrix4(bones[head].matrixWorld),
-    dispose: () => { mesh.skeleton.dispose(); geo.dispose(); mat.map?.dispose(); mat.dispose(); },
+    dispose: () => {
+      mesh.skeleton.dispose();
+      for (const m of [mesh, ...parts]) { m.geometry.dispose(); const pm = m.material as THREE.MeshBasicMaterial; pm.map?.dispose(); pm.dispose(); }
+    },
   };
 }
 
@@ -91,22 +124,16 @@ export async function realSizeGlb(url: string, heightM: number): Promise<ArrayBu
     import("three/addons/exporters/GLTFExporter.js"),
     new GLTFLoader().loadAsync(url),
   ]);
-  let src: THREE.Mesh | null = null;
-  gltf.scene.traverse((o) => { if (!src && (o as THREE.Mesh).isMesh) src = o as THREE.Mesh; });
-  if (!src) throw new Error("模型裡沒有網格");
-  const found = src as THREE.Mesh;
-  found.updateWorldMatrix(true, false);
-  const geo = (found.geometry as THREE.BufferGeometry).clone().applyMatrix4(found.matrixWorld);
-  const arr = positionsOf(geo);
-  normalizeRig(arr);
-  for (let i = 0; i < arr.length; i++) arr[i] *= heightM;
-  geo.setAttribute("position", new THREE.BufferAttribute(arr, 3));
-  geo.deleteAttribute("normal");
-  geo.computeVertexNormals();
-  const old = found.material as THREE.MeshStandardMaterial;
-  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: old.map ?? null, roughness: 0.9, metalness: 0 }));
+  const { body, extras } = partsOf(gltf.scene);
+  normalizeRig(body.arr, extras.map((p) => p.arr));
   const scene = new THREE.Scene();
-  scene.add(mesh);
+  for (const { geo, arr, old } of [body, ...extras]) {
+    for (let i = 0; i < arr.length; i++) arr[i] *= heightM;
+    geo.setAttribute("position", new THREE.BufferAttribute(arr, 3));
+    geo.deleteAttribute("normal");
+    geo.computeVertexNormals();
+    scene.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: old.map ?? null, roughness: 0.9, metalness: 0, transparent: old.transparent, alphaTest: old.alphaTest, side: old.side })));
+  }
   const out = await new GLTFExporter().parseAsync(scene, { binary: true });
   return out as ArrayBuffer;
 }
