@@ -193,6 +193,14 @@ describe("真骨架", () => {
     }
   });
 
+  it("坐下：骨盆還得多仰時（身體長、站姿背就斜的狗），前腳仍踩在地上，不會懸空", () => {
+    const { skel } = skelOf();
+    // 骨盆降得少 → 身體仰得少 → 骨盆要自己多仰，胸口會被往上頂
+    const long = { ...skel, sitY: skel.rest[0].y - 0.15 };
+    const out = solvePose(long, { ...restFrame(), sit: 1 }, newSolved());
+    for (const k of [0, 1]) expect(pawPosition(long, out, k).distanceTo(long.legs[k].paw)).toBeLessThan(0.02);
+  });
+
   it("走路：踩在地上的腳貼著地板，抬起來的腳離地", () => {
     const { skel } = skelOf();
     let lifted = 0;

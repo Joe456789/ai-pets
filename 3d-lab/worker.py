@@ -1,8 +1,8 @@
 """「從此有你」3D 紀念工作站：向網站領任務，把照片做成 3D 模型，再傳回去。
 
-用微軟放在 Hugging Face 上的 TRELLIS.2（只看第一張照片，免費帳號一天約一隻）。
+用微軟放在 Hugging Face 上的 TRELLIS.2（只看第一張照片；需要 Hugging Face PRO，免費帳號跑不動）。
 它失敗時不改用舊版（舊版把多張不同姿勢的照片混在一起，做出來更差），而是把任務放回網站排隊：
-額度用完就等到隔天早上 9 點，其他錯誤 30 分鐘後再試；網站試超過 5 次會標成失敗。
+額度用完就等到 Hugging Face 說的恢復時間，其他錯誤 30 分鐘後再試；網站試超過 5 次會標成失敗。
 
 用法（在 3d-lab 資料夾）：
   python worker.py          一直執行，每 30 秒看有沒有新任務（Ctrl+C 結束）
@@ -20,6 +20,7 @@
 import datetime
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -86,7 +87,7 @@ def make_model_t2(job_dir: Path) -> Path:
     token = hf_token()
     if not token:
         raise RuntimeError("worker.env 裡沒有 HF_TOKEN")
-    c = Client("microsoft/TRELLIS.2", token=token, verbose=False)
+    c = Client("microsoft/TRELLIS.2", token=token, verbose=False, httpx_kwargs={"timeout": 120})  # 預設只等幾秒，網路慢時會逾時
     c.predict(api_name="/start_session")
     img = c.predict(handle_file(str(job_dir / "p0.jpg")), api_name="/preprocess_image")
     # 2026-12-02 起 Space 把「生成」和「匯出 GLB」合成 /generate_glb；參數照官方網頁的預設值，面數 15 萬、貼圖 2048
@@ -122,12 +123,15 @@ class TryLater(Exception):
         self.until = until
 
 
-def next_morning():
-    """台灣時間的下一個早上 9 點（Hugging Face 免費額度大約一天恢復一次）。"""
-    tw = datetime.timezone(datetime.timedelta(hours=8))
-    now = datetime.datetime.now(tw)
-    t = now.replace(hour=9, minute=0, second=0, microsecond=0)
-    return t if t > now else t + datetime.timedelta(days=1)
+def quota_until(msg: str):
+    """額度什麼時候恢復：錯誤訊息通常會寫「Try again in 3:21:05」；沒寫就 6 小時後再試。
+    （額度是從第一次使用起算 24 小時後恢復，不是固定時間。）"""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    m = re.search(r"in (?:(\d+) days?, )?(\d+):(\d\d):(\d\d)", msg)
+    if not m:
+        return now + datetime.timedelta(hours=6)
+    d, h, mi, sec = (int(x or 0) for x in m.groups())
+    return now + min(datetime.timedelta(days=d, hours=h, minutes=mi + 2, seconds=sec), datetime.timedelta(hours=25))
 
 
 def make_model(job_dir: Path, n: int):
@@ -141,7 +145,7 @@ def make_model(job_dir: Path, n: int):
     except Exception as e:  # noqa: BLE001
         msg = str(e)
         if any(k in msg.lower() for k in ("quota", "zerogpu", "gpu duration", "exceeded", "rate limit")):
-            raise TryLater(next_morning(), f"TRELLIS.2 今天的免費額度用完了：{msg[:120]}") from e
+            raise TryLater(quota_until(msg), f"TRELLIS.2 的額度用完了：{msg[:120]}") from e
         raise TryLater(datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=30), f"TRELLIS.2 這次沒成功：{msg[:120]}") from e
 
 

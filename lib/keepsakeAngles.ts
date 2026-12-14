@@ -8,6 +8,8 @@ export type AngleCheck = {
   standing: boolean;
   angle: "側面" | "正面" | "背面" | "上面" | "下面" | "其他";
   wholeBody: boolean;
+  /** 四隻腳掌都看得清楚，沒被草、地毯擋住。 */
+  feet: boolean;
   problem: string;
 };
 
@@ -32,8 +34,10 @@ export type Review = {
   pending: number;
   /** 可以送出了嗎。 */
   ready: boolean;
-  /** 送出時的順序（照片的索引）：拍到全身的側面放第一張，因為 3D 的身形照第一張做。 */
+  /** 送出時的順序（照片的索引）：拍到全身、腳掌也清楚的側面放第一張，因為 3D 的身形照第一張做。 */
   order: number[];
+  /** 可以送出，但做出來可能不夠好的提醒（不擋人）。 */
+  tip: string;
 };
 
 export function reviewAngles(slots: Slot[]): Review {
@@ -52,10 +56,16 @@ export function reviewAngles(slots: Slot[]): Review {
     const left = need - count(angle);
     return left <= 0 ? [] : [need > 1 && left < need ? `${angle}（還要 ${left} 張）` : angle];
   });
-  const firstSide = slots.findIndex((c, i) => c && !problems[i] && c.angle === "側面" && c.wholeBody);
-  const anySide = slots.findIndex((c, i) => c && !problems[i] && c.angle === "側面");
-  const lead = firstSide >= 0 ? firstSide : anySide >= 0 ? anySide : 0;
+  // 側面照裡挑最完整的：全身＋腳掌清楚 > 全身 > 其他側面
+  const score = (c: Slot, i: number) => (!c || problems[i] || c.angle !== "側面" ? 0 : 1 + (c.wholeBody ? 2 : 0) + (c.feet ? 1 : 0));
+  const scores = slots.map(score);
+  const lead = Math.max(0, scores.indexOf(Math.max(0, ...scores)));
+  const best = slots[lead];
+  const tip = !best || !scores[lead] ? ""
+    : !best.wholeBody ? "側面照沒有拍到全身，缺的部分做出來會不完整。可以退後一點，從頭到尾巴都拍進去。"
+    : !best.feet ? "側面照的腳掌被擋住了，做出來的腳會不完整。可以帶牠到平坦的地板上重拍，不要在草地或地毯上。"
+    : "";
   const order = slots.length ? [lead, ...slots.map((_, i) => i).filter((i) => i !== lead)] : [];
   const ready = slots.length >= TOTAL && pending === 0 && problems.every((p) => !p) && missing.length === 0;
-  return { problems, missing, pending, ready, order };
+  return { problems, missing, pending, ready, order, tip };
 }
