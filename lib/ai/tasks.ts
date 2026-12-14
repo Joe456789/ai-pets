@@ -149,6 +149,7 @@ const classifySchema = z.object({
   standing: z.boolean(),
   angle: z.enum(PHOTO_ANGLES),
   wholeBody: z.boolean(),
+  feet: z.boolean(),
   problem: z.string(),
 });
 export type PhotoCheck = z.infer<typeof classifySchema>;
@@ -165,6 +166,7 @@ export async function classifyKeepsakePhoto(scope: string, photo: AiPart): Promi
   上面＝從正上方往下拍，主要看到整個背；下面＝從低處往上拍，看得到肚子和四隻腳；
   其他＝都不像（例如只拍到頭的特寫、太斜、看不出來）。
 - wholeBody：頭、四隻腳和尾巴大致都在畫面裡（上面、下面角度看得到整個身體輪廓就算）。
+- feet：四隻腳從腳踝到腳掌都看得清楚。只要有一隻的腳掌被草、地毯、棉被、衣服、物品擋住，或被畫面切掉，就是 false（腳跟腳互相擋到一點沒關係）。
 - problem：牠不是站著、或看不到動物時，用一句溫和的白話說怎麼重拍；沒問題就填空字串。`;
   return generateJson({ scope, system, parts: [photo, { text: "請判斷這張照片。" }], schema: classifySchema, temperature: 0 });
 }

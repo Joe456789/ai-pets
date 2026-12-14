@@ -154,6 +154,7 @@ export function KeepsakeForm({ petId, name }: { petId: string; name: string }) {
       <ul className="points tiny photo-tips">
         <li><b>要有六個角度，而且每一張牠都要站著</b>，不能坐、趴或躺。可以請家人拿零食讓牠站好不動。不用照順序，拍好一起選就可以，AI 會自己分辨角度。</li>
         <li>六張要在同一次拍完，姿勢一樣；牠換了姿勢或坐下來，就從頭再拍。</li>
+        <li><b>站在平坦的地板上拍</b>，腳掌要看得到。草地或地毯會把腳蓋住，做出來的腳就會缺一塊。</li>
         <li>光線充足、背景單純，黑色或深色的毛更需要亮一點。</li>
       </ul>
 
@@ -193,6 +194,7 @@ export function KeepsakeForm({ petId, name }: { petId: string; name: string }) {
               : review.missing.length ? `還缺：${review.missing.join("、")}${shots.length >= KEEPSAKE_MAX ? "。先按 × 移除多出來的同角度照片，再補拍缺的角度。" : ""}`
               : review.ready ? "六個角度都有了，可以送出。" : `已選 ${shots.length} / ${KEEPSAKE_MAX} 張`}
           </p>
+          {review.ready && review.tip && <p className="notice small">{review.tip}也可以就這樣送出。</p>}
           {shots.length < KEEPSAKE_MAX && (
             <div className="row" style={{ gap: 8 }}>
               <label className="btn">

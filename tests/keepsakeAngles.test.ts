@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { reviewAngles, type AngleCheck } from "@/lib/keepsakeAngles";
 
-const ok = (angle: AngleCheck["angle"], over: Partial<AngleCheck> = {}): AngleCheck => ({ animal: true, standing: true, angle, wholeBody: true, problem: "", ...over });
+const ok = (angle: AngleCheck["angle"], over: Partial<AngleCheck> = {}): AngleCheck => ({ animal: true, standing: true, angle, wholeBody: true, feet: true, problem: "", ...over });
 
 describe("隨便上傳的六張照片", () => {
   it("六個角度都有、都站著才可以送出，順序不重要", () => {
@@ -42,5 +42,17 @@ describe("隨便上傳的六張照片", () => {
 
   it("不到六張不能送出", () => {
     expect(reviewAngles([ok("側面"), ok("側面"), ok("正面"), ok("背面"), ok("上面")]).ready).toBe(false);
+  });
+
+  it("兩張側面都拍到全身時，腳掌清楚的那張放第一", () => {
+    const r = reviewAngles([ok("側面", { feet: false }), ok("正面"), ok("側面"), ok("背面"), ok("上面"), ok("下面")]);
+    expect(r.order[0]).toBe(2);
+    expect(r.tip).toBe("");
+  });
+
+  it("側面照的腳掌都被擋住：提醒，但還是可以送出", () => {
+    const r = reviewAngles([ok("側面", { feet: false }), ok("側面", { feet: false }), ok("正面"), ok("背面"), ok("上面"), ok("下面")]);
+    expect(r.ready).toBe(true);
+    expect(r.tip).toContain("腳掌");
   });
 });
