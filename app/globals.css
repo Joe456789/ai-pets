@@ -150,6 +150,12 @@ ul.points { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 .status-pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: rgba(255,255,255,.14); font-size: 14px; }
 .photo-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .photo-grid img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
+.photo-grid.three { grid-template-columns: repeat(3, 1fr); }
+.angle-pick { width: 100%; margin-top: 4px; padding: 4px 6px; font-size: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: inherit; }
+.lead-tag { display: block; margin-top: 4px; text-align: center; white-space: normal; }
+.lead-pick { width: 100%; margin-top: 4px; padding: 4px 6px; font-size: 13px; }
+.drawn-side img { width: 100%; max-width: 420px; border-radius: 10px; border: 1px solid var(--line); background: #fff; }
+.drawn-side img.first { outline: 3px solid var(--rose); outline-offset: -3px; }
 .photo-grid .first { outline: 3px solid var(--rose); outline-offset: -3px; }
 
 /* LINE 裡的底部分頁 */
@@ -212,11 +218,14 @@ fieldset.field legend { padding: 0; }
 .petcam-top .btn { background: rgba(255,255,255,.92); }
 .petcam-intro { position: absolute; left: 16px; right: 16px; top: 50%; transform: translateY(-50%); max-width: 420px; margin: 0 auto; z-index: 3; }
 .petcam-hint { position: absolute; left: 0; right: 0; top: calc(max(10px, env(safe-area-inset-top)) + 44px); text-align: center; margin: 0; z-index: 2; pointer-events: none; color: #fff; font-size: 13.5px; text-shadow: 0 1px 4px rgba(0,0,0,.6); padding: 0 16px; }
+.petcam-hint span { display: inline-block; background: rgba(31,38,36,.55); padding: 4px 12px; border-radius: 14px; }
+.petcam.room .petcam-hint span { background: none; }
 .petcam .ar3d { position: absolute; inset: 0; z-index: 1; }
 .ar3d-canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
 .ar3d-fx { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .ar3d-heart { position: absolute; color: #e2556b; font-size: 22px; transform: translate(-50%, -50%); animation: ar3d-heart 1.3s ease-out forwards; text-shadow: 0 2px 6px rgba(0,0,0,.25); }
 @keyframes ar3d-heart { from { opacity: 0; transform: translate(-50%, -20%) scale(.6); } 20% { opacity: 1; transform: translate(-50%, -60%) scale(1.15); } to { opacity: 0; transform: translate(-50%, -260%) scale(.9); } }
+.ar3d-chip { position: absolute; transform: translate(-50%, 6px); background: #ffb84d; color: #3a2a10; font-size: 12.5px; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
 .ar3d-arrow { position: absolute; display: none; align-items: center; gap: 4px; transform: translate(-50%, -50%); background: rgba(31,38,36,.8); color: #fff; font-size: 13px; padding: 5px 10px; border-radius: 999px; pointer-events: none; white-space: nowrap; }
 .ar3d-arrow-icon { display: inline-block; transform: rotate(var(--ang, 0rad)); }
 .ar3d-play { position: absolute; left: 0; right: 0; bottom: max(14px, env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 0 10px; z-index: 2; }

@@ -1,10 +1,10 @@
 "use server";
 import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { KEEPSAKE_MAX } from "@/lib/constants";
+import { KEEPSAKE_MAX, VIEWS } from "@/lib/constants";
 import { z } from "zod";
 import { AiUnavailableError } from "@/lib/ai/gemini";
-import { checkShapePhoto, checkStandingPhoto, classifyKeepsakePhoto, type PhotoCheck, extractRecord, writeAssessReport, writeChangeNote, writeTribute } from "@/lib/ai/tasks";
+import { checkShapePhoto, checkStandingPhoto, classifyKeepsakePhoto, drawTurnaround, pickSidePhoto, type PhotoCheck, extractRecord, writeAssessReport, writeChangeNote, writeTribute } from "@/lib/ai/tasks";
 import { currentUid, DemoReadOnly, endSession, NotSignedIn, requireWriter } from "@/lib/auth";
 import { lifetimeCost, type LifetimeCost } from "@/lib/lifetimeCost";
 import { deleteFileByUrl, readFileByUrl, savePhoto } from "@/lib/media";
@@ -321,6 +321,11 @@ export async function confirmReceiptAction(token: string, keep: boolean): Promis
 /* 紀念與告別 */
 const HEIGHT: Record<string, number> = { 貓: 25, 小型: 30, 中型: 50, 大型: 65 };
 
+/** 開頭有幾張是 AI 畫的四視圖（飼主選了用它才會有）。 */
+function drawnViews(form: FormData) {
+  return form.get("views") === String(VIEWS) ? VIEWS : 0;
+}
+
 export async function createMemorialAction(form: FormData): Promise<Result<string>> {
   try {
     const uid = await requireWriter();
@@ -339,7 +344,8 @@ export async function createMemorialAction(form: FormData): Promise<Result<strin
       await passed();
       return { ok: true, data: k.id };
     }
-    const files = form.getAll("photos").filter((f): f is File => f instanceof File && f.size > 0).slice(0, 4);
+    const views = drawnViews(form);
+    const files = form.getAll("photos").filter((f): f is File => f instanceof File && f.size > 0).slice(0, KEEPSAKE_MAX + views);
     if (!files.length) return { ok: false, error: "至少要一張照片" };
     const photos: string[] = [];
     for (const f of files) photos.push((await photoFrom(uid, f))!);
@@ -347,6 +353,9 @@ export async function createMemorialAction(form: FormData): Promise<Result<strin
     const m = await repo.createMemorial({
       uid, petId: pet.id, petName: pet.name, kind: pet.kind,
       heightCm: HEIGHT[pet.kind === "貓" ? "貓" : pet.size ?? "中型"], photos, memories,
+      // 側面照有幾張（表單已經把最適合的排第一）：第一張做壞時工作站會換下一張
+      sides: Math.max(1, Math.min(photos.length, Number(form.get("sides")) || 1)),
+      ...(views ? { drawn: true, views } : {}),
     });
     revalidatePath("/memorial");
     return { ok: true, data: m.id };
@@ -363,8 +372,9 @@ export async function createKeepsakeAction(form: FormData): Promise<Result<strin
     const pet = await repo.getPet(uid, String(form.get("petId") ?? ""));
     if (!pet) return { ok: false, error: "找不到這隻毛孩" };
     if (pet.status !== "在世") return { ok: false, error: "牠已經離開了，請改用「紀念與告別」" };
-    const files = form.getAll("photos").filter((f): f is File => f instanceof File && f.size > 0).slice(0, KEEPSAKE_MAX);
-    if (files.length < KEEPSAKE_MAX) return { ok: false, error: `${KEEPSAKE_MAX} 個角度都要拍（左、右、前、後、上、下）` };
+    const views = drawnViews(form);
+    const files = form.getAll("photos").filter((f): f is File => f instanceof File && f.size > 0).slice(0, KEEPSAKE_MAX + views);
+    if (!files.length) return { ok: false, error: "至少要一張站著、拍到全身的側面照" };
     const photos: string[] = [];
     for (const f of files) photos.push((await photoFrom(uid, f))!);
     const old = await repo.keepsakeOf(uid, pet.id);
@@ -375,6 +385,8 @@ export async function createKeepsakeAction(form: FormData): Promise<Result<strin
     const m = await repo.createMemorial({
       uid, petId: pet.id, petName: pet.name, kind: pet.kind, keepsake: true,
       heightCm: HEIGHT[pet.kind === "貓" ? "貓" : pet.size ?? "中型"], photos, memories: "",
+      sides: Math.max(1, Math.min(photos.length, Number(form.get("sides")) || 1)),
+      ...(views ? { drawn: true, views } : {}),
     });
     revalidatePath("/me");
     return { ok: true, data: m.id };
@@ -435,6 +447,27 @@ export async function classifyKeepsakePhotoAction(form: FormData): Promise<Resul
   }
 }
 
+/**
+ * 幾張側面照放在一起，請 AI 挑最適合做 3D 身形的那張。照片不存檔，只送給 AI 看。
+ * 出錯時回傳 null，表單就照原本的順序，不擋人。
+ */
+export async function pickSidePhotoAction(form: FormData): Promise<Result<{ best: number; low: boolean } | null>> {
+  try {
+    const uid = await requireWriter();
+    const files = form.getAll("photos").filter((f): f is File => f instanceof File && f.size > 0 && f.size <= MAX_PHOTO && f.type.startsWith("image/")).slice(0, KEEPSAKE_MAX);
+    if (!files.length) return { ok: false, error: "沒有照片" };
+    try {
+      const parts = await Promise.all(files.map(async (f) => ({ inlineData: { mimeType: f.type, data: Buffer.from(await f.arrayBuffer()).toString("base64") } })));
+      return { ok: true, data: await pickSidePhoto(uid, parts) };
+    } catch (e) {
+      console.error("挑側面照失敗", (e as Error).message);
+      return { ok: true, data: null };
+    }
+  } catch (e) {
+    return fail(e);
+  }
+}
+
 export async function tributeDraftAction(id: string): Promise<Result<string>> {
   try {
     const m = await ownMemorial(id);
@@ -482,8 +515,51 @@ export async function retryMemorialAction(id: string): Promise<Result> {
   }
 }
 
+/**
+ * 取消還沒做好的 3D（排隊中、製作中、失敗）：連同上傳的照片一起刪掉。做好的不能從這裡刪。
+ * 工作站如果正在做，做完回報時會找不到這筆，就直接丟掉。毛孩的資料（例如已離開的狀態）不會改回來。
+ */
+export async function cancelMemorialAction(id: string): Promise<Result> {
+  try {
+    const m = await ownMemorial(id);
+    if (m.status === "完成") return { ok: false, error: "已經做好了，不能取消" };
+    for (const f of [...m.photos, ...(m.glb ? [m.glb] : [])]) await deleteFileByUrl(f).catch(() => undefined);
+    await repo.deleteMemorial(m.id);
+    revalidatePath("/memorial");
+    revalidatePath("/me");
+    return { ok: true, data: undefined };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
 export async function logoutAction(): Promise<Result> {
   await endSession();
   revalidatePath("/me");
   return { ok: true, data: undefined };
+}
+
+/**
+ * 請 AI 參考飼主的照片，畫一張同一個站姿的四視圖給 3D 用（飼主確認像牠才會用），表單會切成四張。
+ * 照片和畫出來的圖都不存檔，畫好直接回傳給表單；畫不出來回傳 null，飼主可以重畫或改用原本的照片。
+ */
+export async function drawTurnaroundAction(form: FormData): Promise<Result<string | null>> {
+  try {
+    const uid = await requireWriter();
+    const pet = await repo.getPet(uid, String(form.get("petId") ?? ""));
+    if (!pet) return { ok: false, error: "找不到這隻毛孩" };
+    const files = form.getAll("photos").filter((f): f is File => f instanceof File && f.size > 0 && f.size <= MAX_PHOTO && f.type.startsWith("image/")).slice(0, KEEPSAKE_MAX);
+    if (!files.length) return { ok: false, error: "沒有照片" };
+    try {
+      const parts = await Promise.all(files.map(async (f) => ({ inlineData: { mimeType: f.type, data: Buffer.from(await f.arrayBuffer()).toString("base64") } })));
+      const img = await drawTurnaround(uid, parts, pet.kind === "貓" ? "貓" : "狗");
+      return { ok: true, data: `data:${img.mimeType};base64,${img.data}` };
+    } catch (e) {
+      if (e instanceof AiUnavailableError) throw e;
+      console.error("AI 畫四視圖失敗", (e as Error).message);
+      return { ok: true, data: null };
+    }
+  } catch (e) {
+    return fail(e);
+  }
 }

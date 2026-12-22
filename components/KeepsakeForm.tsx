@@ -1,17 +1,19 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { checkShapePhotoAction, classifyKeepsakePhotoAction, createKeepsakeAction } from "@/app/actions";
+import { checkShapePhotoAction, classifyKeepsakePhotoAction, createKeepsakeAction, pickSidePhotoAction } from "@/app/actions";
 import { shrinkImage } from "@/lib/clientImage";
-import { KEEPSAKE_MAX } from "@/lib/constants";
-import { NEEDED, reviewAngles, type Slot } from "@/lib/keepsakeAngles";
+import { KEEPSAKE_MAX, PICK_MAX } from "@/lib/constants";
+import { DrawnSide, withDrawn, type DrawChoice } from "@/components/DrawnSide";
+import { VIEWS, reviewAngles, sideCandidates, viewOf, withView, type Slot, type View } from "@/lib/keepsakeAngles";
 
 /**
- * 六個角度全部要有，牠在每一張都要站著（坐著的話，從上面或下面看就像躺著，拼不起來）。
- * 飼主不用照順序拍：隨便上傳，AI 判斷每張是哪個角度，拍到全身的側面會自動排第一張（3D 的身形照它做）。
+ * 3D 的身形照一張「站著的側面全身照」做，這張是唯一必要的；其他角度可以補，不拍也能送出。
+ * 飼主不用照順序拍：隨便上傳，AI 判斷每張是哪個角度，挑最正、最完整的側面排第一張，飼主也可以自己換。
  */
 const HOW = [
-  { name: "側面（兩張）", tip: "左邊、右邊各一張，鏡頭和牠一樣高，頭、四隻腳和尾巴都要在畫面裡" },
+  { name: "側面（必要）", tip: "蹲低到和牠一樣高，從正旁邊拍，頭、四隻腳和尾巴都要在畫面裡。3D 的身形照這張做，最重要" },
+  { name: "另一邊的側面", tip: "走到牠的另一邊，用一樣的方式再拍一張" },
   { name: "正面", tip: "蹲低到牠眼睛的高度，拍到臉和前腳" },
   { name: "背面", tip: "從後面拍，看得到屁股、後腳和尾巴" },
   { name: "上面", tip: "站高一點，從正上方往下拍到整個背" },
@@ -78,9 +80,9 @@ export function KeepsakeForm({ petId, name }: { petId: string; name: string }) {
 
   /** 加入照片：先縮小，再讓 AI 判斷角度和姿勢（每張各自判斷，好了就顯示）。 */
   const addShots = async (list: FileList | null) => {
-    const picked = Array.from(list ?? []).slice(0, KEEPSAKE_MAX - shots.length);
+    const picked = Array.from(list ?? []).slice(0, PICK_MAX - shots.length);
     const added = await Promise.all(picked.map(async (f) => ({ id: ++shotId, file: await shrinkImage(f), check: undefined as Slot })));
-    setShots((cur) => [...cur, ...added].slice(0, KEEPSAKE_MAX));
+    setShots((cur) => [...cur, ...added].slice(0, PICK_MAX));
     for (const s of added) {
       const form = new FormData();
       form.set("photo", s.file);
@@ -91,7 +93,31 @@ export function KeepsakeForm({ petId, name }: { petId: string; name: string }) {
     }
   };
   const removeShot = (id: number) => setShots((cur) => cur.filter((x) => x.id !== id));
-  const review = reviewAngles(shots.map((x) => x.check));
+  /** AI 認錯角度時，飼主自己改。 */
+  const setView = (id: number, v: View) => setShots((cur) => cur.map((x) => (x.id === id && x.check ? { ...x, check: withView(x.check, v) } : x)));
+  const [leadId, setLeadId] = useState(-1);
+  // 幾張一樣完整的側面照，交給 AI 放在一起比，挑拍得最正的；飼主自己點過就以飼主為準
+  const checks = shots.map((x) => x.check);
+  const judging = checks.some((c) => c === undefined);
+  const candIds = judging ? [] : sideCandidates(checks).map((i) => shots[i].id);
+  const candKey = candIds.join(",");
+  const [aiPick, setAiPick] = useState<{ key: string; id: number; low: boolean | null } | null>(null);
+  useEffect(() => {
+    if (!candKey || aiPick?.key === candKey) return;
+    const ids = candKey.split(",").map(Number);
+    let live = true;
+    const form = new FormData();
+    for (const id of ids) form.append("photos", shots.find((x) => x.id === id)!.file);
+    const done = (best: number, low: boolean | null) => live && setAiPick({ key: candKey, id: ids[best] ?? ids[0], low });
+    pickSidePhotoAction(form).then((r) => (r.ok && r.data ? done(r.data.best, r.data.low) : done(0, null)), () => done(0, null));
+    return () => { live = false; };
+    // shots 只用來找檔案；照片換了 candKey 就會變
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [candKey]);
+  const picking = Boolean(candKey) && aiPick?.key !== candKey;
+  const preferId = shots.some((x) => x.id === leadId) ? leadId : aiPick?.key === candKey ? aiPick.id : -1;
+  const review = reviewAngles(checks, shots.findIndex((x) => x.id === preferId));
+  const lowWarn = review.hasSide && !shots.some((x) => x.id === leadId) && aiPick?.key === candKey && aiPick.low === false;
 
   const readVideo = async (f: File | undefined) => {
     if (!f) return;
@@ -110,9 +136,14 @@ export function KeepsakeForm({ petId, name }: { petId: string; name: string }) {
   const toggle = (i: number) => setPicked((cur) => (cur.includes(i) ? cur.filter((x) => x !== i) : cur.length < KEEPSAKE_MAX ? [...cur, i] : cur));
 
   const [problems, setProblems] = useState<Problem[]>([]);
-  // 照片模式：六張都判斷好、角度齊全才能送；影片模式：要挑滿六張，送出前再檢查
+  // 照片模式：有一張可以用的側面照就能送；影片模式：要挑滿六張，送出前再檢查
   const videoChosen = picked.length === KEEPSAKE_MAX ? picked.map((i) => frames[i]) : [];
-  const canSubmit = mode === "photo" ? review.ready : videoChosen.length === KEEPSAKE_MAX;
+  // 換照片或換做 3D 的那張，AI 畫的圖就要重畫
+  const sendKey = review.order.map((i) => shots[i].id).join(",");
+  const sendFiles = review.order.map((i) => shots[i].file);
+  const [draw, setDraw] = useState<{ key: string; choice: DrawChoice }>({ key: "", choice: null });
+  const choice = draw.key === sendKey ? draw.choice : null;
+  const canSubmit = mode === "photo" ? review.ready && !picking && Boolean(choice) : videoChosen.length === KEEPSAKE_MAX;
   useEffect(() => setProblems([]), [picked, mode]);
 
   /** 影片畫面：每張都讓 AI 看，第一張要是站著的側面全身，其他要是站著。檢查本身出錯時不擋人。 */
@@ -130,7 +161,9 @@ export function KeepsakeForm({ petId, name }: { petId: string; name: string }) {
   const submit = () => start(async () => {
     setError(""); setProblems([]);
     let files: File[];
-    if (mode === "photo") files = review.order.map((i) => shots[i].file);
+    let sides = 1;
+    let views = 0;
+    if (mode === "photo") ({ files, sides, views } = withDrawn(sendFiles, review.sides, choice, KEEPSAKE_MAX));
     else {
       files = videoChosen;
       const bad = await checkFrames(files);
@@ -139,6 +172,8 @@ export function KeepsakeForm({ petId, name }: { petId: string; name: string }) {
     const form = new FormData();
     form.set("petId", petId);
     for (const f of files) form.append("photos", f);
+    form.set("sides", String(sides));
+    if (views) form.set("views", String(views));
     const r = await createKeepsakeAction(form);
     if (!r.ok) { setError(r.error); return; }
     router.push(`/memorial/${r.data}`);
@@ -152,8 +187,8 @@ export function KeepsakeForm({ petId, name }: { petId: string; name: string }) {
       </div>
 
       <ul className="points tiny photo-tips">
-        <li><b>要有六個角度，而且每一張牠都要站著</b>，不能坐、趴或躺。可以請家人拿零食讓牠站好不動。不用照順序，拍好一起選就可以，AI 會自己分辨角度。</li>
-        <li>六張要在同一次拍完，姿勢一樣；牠換了姿勢或坐下來，就從頭再拍。</li>
+        <li><b>最重要的是一張側面全身照</b>：蹲低到和牠一樣高、從正旁邊拍，牠要站著。3D 的身形照這張做。</li>
+        <li>有空的話再補其他角度，每張牠都要站著。可以一次選很多張（最多 {PICK_MAX} 張），不用照順序：AI 會自己分辨角度，挑最好的 {KEEPSAKE_MAX} 張送出。</li>
         <li><b>站在平坦的地板上拍</b>，腳掌要看得到。草地或地毯會把腳蓋住，做出來的腳就會缺一塊。</li>
         <li>光線充足、背景單純，黑色或深色的毛更需要亮一點。</li>
       </ul>
@@ -161,41 +196,56 @@ export function KeepsakeForm({ petId, name }: { petId: string; name: string }) {
       {mode === "photo" ? (
         <div className="stack">
           <details className="small">
-            <summary>要拍哪六個角度？</summary>
+            <summary>可以拍哪些角度？</summary>
             <ul className="points tiny" style={{ marginTop: 6 }}>
               {HOW.map((h) => <li key={h.name}><b>{h.name}</b>：{h.tip}</li>)}
             </ul>
           </details>
           {shots.length > 0 && (
-            <div className="photo-grid">
+            <div className="photo-grid three">
               {shots.map((x, i) => {
-                const label = x.check === undefined ? "判斷中…" : x.check === null ? "無法判斷" : review.problems[i] ? "要重拍" : x.check.angle;
+                const extra = review.ready && !review.problems[i] && x.check !== undefined && !review.order.includes(i);
+                const label = x.check === undefined ? "判斷中…" : x.check === null ? "無法判斷" : review.problems[i] ? "不送出" : viewOf(x.check);
+                const view = x.check ? viewOf(x.check) : null;
                 return (
                   <div key={x.id} style={{ position: "relative" }}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {shotUrls[i] && <img src={shotUrls[i]!} alt={label} className={review.order[0] === i && review.ready ? "first" : ""} />}
-                    <span className={`badge ${review.problems[i] ? "bad" : x.check ? "good" : "muted"}`} style={{ position: "absolute", top: 4, left: 4 }}>{label}</span>
-                    <button type="button" className="btn small" style={{ position: "absolute", top: 4, right: 4, padding: "0 8px" }} aria-label="移除這張" onClick={() => removeShot(x.id)}>×</button>
+                    {shotUrls[i] && <img src={shotUrls[i]!} alt={label} className={review.order[0] === i && review.hasSide ? "first" : ""} />}
+                    <span className={`badge ${review.problems[i] ? "bad" : x.check ? "good" : "muted"}`} style={{ position: "absolute", top: 4, left: 4, padding: "1px 7px" }}>{i + 1}{review.problems[i] || !x.check ? ` ${label}` : ""}</span>
+                    <button type="button" className="btn small" style={{ position: "absolute", top: 4, right: 4, padding: "0 7px" }} aria-label="移除這張" onClick={() => removeShot(x.id)}>×</button>
+                    {x.check?.animal && x.check.standing && view && (
+                      <select className="angle-pick" aria-label={`第 ${i + 1} 張是哪個角度`} value={(VIEWS as readonly string[]).includes(view) ? view : ""} onChange={(e) => setView(x.id, e.target.value as View)}>
+                        {!(VIEWS as readonly string[]).includes(view) && <option value="" disabled>{view === "側面" ? "側面（選左右）" : "選角度"}</option>}
+                        {VIEWS.map((v) => <option key={v} value={v}>{v}</option>)}
+                      </select>
+                    )}
+                    {review.order[0] === i && review.hasSide && <span className="badge good lead-tag">★ 做 3D 用</span>}
+                    {extra && <span className="tiny lead-tag">太多張，不送</span>}
+                    {x.check?.angle === "側面" && !review.problems[i] && review.order[0] !== i && (
+                      <button type="button" className="btn small lead-pick" onClick={() => setLeadId(x.id)}>改用這張</button>
+                    )}
                   </div>
                 );
               })}
             </div>
           )}
+          {shots.some((x) => x.check?.animal && x.check.standing) && <p className="tiny">AI 認錯角度的話，直接在照片下面改就好。</p>}
           {shots.some((_, i) => review.problems[i]) && (
             <div className="notice stack" style={{ gap: 6 }}>
-              <b>有 {review.problems.filter(Boolean).length} 張要重拍</b>
+              <b>有 {review.problems.filter(Boolean).length} 張不會送出</b>
               {shots.map((x, i) => review.problems[i] && <span className="small" key={x.id}>第 {i + 1} 張：{review.problems[i]}</span>)}
-              <span className="tiny">按照片右上角的 × 移除，再補拍一張。</span>
+              <span className="tiny">不影響其他照片，可以按 × 移除。</span>
             </div>
           )}
           <p className="small">
-            {shots.length === 0 ? `還沒有照片，需要：${NEEDED.map((n) => (n.count > 1 ? `${n.angle} ×${n.count}` : n.angle)).join("、")}`
+            {shots.length === 0 ? "還沒有照片。先拍一張站著的側面全身照。"
               : review.pending ? `AI 正在判斷 ${review.pending} 張照片的角度…`
-              : review.missing.length ? `還缺：${review.missing.join("、")}${shots.length >= KEEPSAKE_MAX ? "。先按 × 移除多出來的同角度照片，再補拍缺的角度。" : ""}`
-              : review.ready ? "六個角度都有了，可以送出。" : `已選 ${shots.length} / ${KEEPSAKE_MAX} 張`}
+              : picking ? "AI 正在比較側面照，挑最適合做 3D 的那張…"
+              : !review.hasSide ? "還沒有可以用的側面照：請拍一張牠站著、從旁邊拍到全身的照片。"
+              : `可以送出了。標著「★ 做 3D 用」的照片決定牠的身形，想換的話點其他側面照下面的「改用這張」。${review.missing.length ? `想更完整可以再補：${review.missing.join("、")}（不補也可以）。` : ""}`}
           </p>
-          {review.ready && review.tip && <p className="notice small">{review.tip}也可以就這樣送出。</p>}
-          {shots.length < KEEPSAKE_MAX && (
+          {review.ready && !picking && (review.tip || lowWarn) && <p className="notice small">{review.tip || "這幾張側面照都是從高處往下拍的，做出來的身形可能會變短、變胖。蹲低到和牠一樣高、從正旁邊再拍一張會更像牠。"}也可以就這樣送出。</p>}
+          {shots.length < PICK_MAX && (
             <div className="row" style={{ gap: 8 }}>
               <label className="btn">
                 拍照
@@ -207,6 +257,7 @@ export function KeepsakeForm({ petId, name }: { petId: string; name: string }) {
               </label>
             </div>
           )}
+          {review.ready && !picking && <DrawnSide key={sendKey} petId={petId} name={name} photos={sendFiles} onChoice={(c) => setDraw({ key: sendKey, choice: c })} />}
         </div>
       ) : (
         <div className="stack">
@@ -253,8 +304,8 @@ export function KeepsakeForm({ petId, name }: { petId: string; name: string }) {
       )}
       <button className="btn primary" disabled={pending || !canSubmit} onClick={() => submit()}>
         {pending ? "上傳中…"
-          : canSubmit ? `用這 ${KEEPSAKE_MAX} 張留下${name}的 3D`
-          : mode === "photo" ? (shots.length < KEEPSAKE_MAX ? `還要 ${KEEPSAKE_MAX - shots.length} 張照片` : "先處理上面的照片")
+          : canSubmit ? (mode === "photo" && choice?.use === "drawn" ? `用 AI 畫的四個角度留下${name}的 3D` : `用這 ${mode === "photo" ? review.order.length : KEEPSAKE_MAX} 張留下${name}的 3D`)
+          : mode === "photo" ? (review.pending || picking ? "AI 判斷中…" : review.ready ? "先選要不要用 AI 畫的圖" : "還要一張站著的側面全身照")
           : `還要再選 ${KEEPSAKE_MAX - picked.length} 張畫面`}
       </button>
       <p className="tiny">照片會送到我們的 3D 工作站，通常幾分鐘到幾小時內完成，做好用 LINE 通知你。照片只用來做牠的 3D，可以隨時連同毛孩資料一起刪除。重拍會取代舊的那一份。</p>

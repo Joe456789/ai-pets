@@ -3,14 +3,16 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { newAnim, stepAnim, triggerAct, type PetAct } from "@/lib/petAnim";
 import { loadPetModel } from "@/lib/petModel";
+import type { Pose } from "@/lib/types";
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /**
  * 3D 紀念：用照片重建的模型，加上自動綁好的骨架，讓牠安靜地站著呼吸、偶爾歪頭搖尾巴、轉頭看你。
+ * 照片裡坐著或趴著的，就照那個姿勢安靜地休息、呼吸。
  * 左右拖曳可以轉動；點一下就像摸摸牠。
  */
-export function MemorialViewer({ url, name }: { url: string; name: string }) {
+export function MemorialViewer({ url, name, pose = "站著" }: { url: string; name: string; pose?: Pose }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
 
@@ -55,7 +57,7 @@ export function MemorialViewer({ url, name }: { url: string; name: string }) {
     const anim = newAnim();
     let yaw = -0.55, yawVel = 0, dragging = false, lastX = 0, moved = 0;
     let nextAct = 6, actIdx = 0;
-    const ACTS: PetAct[] = ["tilt", "wag", "sit", "tilt", "wag"];
+    const ACTS: PetAct[] = pose === "站著" ? ["tilt", "wag", "sit", "tilt", "wag"] : ["tilt"];
     let raf = 0, disposed = false, dispose = () => undefined as void;
 
     const down = (e: PointerEvent) => { dragging = true; lastX = e.clientX; moved = 0; canvas.setPointerCapture(e.pointerId); };
@@ -76,12 +78,13 @@ export function MemorialViewer({ url, name }: { url: string; name: string }) {
     canvas.addEventListener("pointerup", up);
     canvas.addEventListener("pointercancel", up);
 
-    loadPetModel(url).then((m) => {
+    loadPetModel(url, pose).then((m) => {
       if (disposed) return m.dispose();
       dispose = m.dispose;
       // 模型的原點不一定在身體中間，轉動時會繞著旁邊轉；先把身體中心移到原點。
       const bb = m.mesh.geometry.boundingBox;
-      if (bb) m.mesh.position.set(-(bb.min.x + bb.max.x) / 2, 0, -(bb.min.z + bb.max.z) / 2);
+      m.mesh.scale.setScalar(m.fit);
+      if (bb) m.mesh.position.set((-(bb.min.x + bb.max.x) / 2) * m.fit, 0, (-(bb.min.z + bb.max.z) / 2) * m.fit);
       group.add(m.mesh);
       setState("ready");
       let last = performance.now();
@@ -95,7 +98,7 @@ export function MemorialViewer({ url, name }: { url: string; name: string }) {
         if (nextAct <= 0) { triggerAct(anim, ACTS[Math.floor(Math.random() * ACTS.length)]); nextAct = 9 + Math.random() * 7; }
         // 鏡頭在 +Z；身體轉了 yaw 之後，看向鏡頭要轉的角度
         const look = wrap(-Math.PI / 2 - yaw);
-        m.update(stepAnim(anim, dt, { speed: 0, look, restLook: m.skel.headYaw, turning: false }));
+        m.update(stepAnim(anim, dt, { speed: 0, look, restLook: m.headYaw, turning: false }));
         group.rotation.y = yaw;
         renderer.render(scene, cam);
       };
@@ -114,7 +117,7 @@ export function MemorialViewer({ url, name }: { url: string; name: string }) {
       shadowTex.dispose();
       renderer.dispose();
     };
-  }, [url]);
+  }, [url, pose]);
 
   return (
     <div className="memorial-stage">

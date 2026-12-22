@@ -3,4 +3,6 @@
 .git
 .gitignore
 3d-lab/
+# cc-models 是測試用模型的原始檔，public/models 裡已經有一樣的檔案
+cc-models/
 #!include:.gitignore

@@ -91,3 +91,29 @@ export async function generateJson<T>(opts: { scope: string; system: string; par
   }
   throw lastError;
 }
+
+/** 畫圖用的模型。2026-12-16 實測：3 Pro Image 畫得像本人、TRELLIS.2 做得出來；3.1 Flash Image 畫的那張 TRELLIS.2 做失敗。 */
+export const IMAGE_MODEL = () => process.env.GEMINI_IMAGE_MODEL ?? "gemini-3-pro-image";
+
+/** 請 Gemini 畫一張圖，回傳圖片。一次算一次 AI 使用次數，另外記 imageCalls 方便算費用（一張約 US$0.13）。 */
+export async function generateImage(opts: { scope: string; parts: AiPart[]; aspectRatio?: string; imageSize?: "1K" | "2K" | "4K" }): Promise<{ mimeType: string; data: string }> {
+  await assertQuota(opts.scope);
+  const res = await ai().models.generateContent({
+    model: IMAGE_MODEL(),
+    contents: [{ role: "user", parts: opts.parts }],
+    config: {
+      responseModalities: ["IMAGE"],
+      httpOptions: { timeout: 120_000 },
+      ...(opts.aspectRatio || opts.imageSize ? { imageConfig: { aspectRatio: opts.aspectRatio, imageSize: opts.imageSize } } : {}),
+    },
+  });
+  await recordUsage(opts.scope, {
+    calls: 1,
+    imageCalls: 1,
+    inputTokens: res.usageMetadata?.promptTokenCount ?? 0,
+    outputTokens: res.usageMetadata?.candidatesTokenCount ?? 0,
+  });
+  const img = res.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;
+  if (!img?.data) throw new Error(`沒有畫出圖（${res.candidates?.[0]?.finishReason ?? "沒有原因"}）`);
+  return { mimeType: img.mimeType ?? "image/png", data: img.data };
+}

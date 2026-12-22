@@ -2,12 +2,21 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { analyzeRig, copyNearestSkin, normalizeRig, type RigInfo } from "@/lib/petRig";
+import { normalizeRest, restRig } from "@/lib/petRest";
+import type { Pose } from "@/lib/types";
 import { BONES, PARENT, buildSkeleton, newSolved, solvePose, type Frame, type Skel } from "@/lib/petSkeleton";
 
 export type PetModel = {
   mesh: THREE.SkinnedMesh;
-  rig: RigInfo;
-  skel: Skel;
+  /** 站立的骨架；坐著、趴著的模型沒有。 */
+  skel: Skel | null;
+  /** 頭原本朝的方向（0 = 正前方） */
+  headYaw: number;
+  /** 大小：mesh 要縮放成「站著時的身高 × fit」。 */
+  fit: number;
+  /** 身長和寬度，單位是站著時的身高 */
+  length: number;
+  width: number;
   /** 套用一格的姿勢 */
   update: (f: Frame) => void;
   /** 嘴巴現在在世界座標的哪裡（叼球用） */
@@ -51,16 +60,17 @@ function basicMat(old: THREE.MeshStandardMaterial) {
 }
 
 /** 讀進 GLB、放正、自動建立骨架和蒙皮，回傳可以擺姿勢的模型（身高 1、頭朝 +X、腳底 y=0）。 */
-export async function loadPetModel(url: string): Promise<PetModel> {
+export async function loadPetModel(url: string, pose: Pose = "站著"): Promise<PetModel> {
   const gltf = await new GLTFLoader().loadAsync(url);
   const { body, extras } = partsOf(gltf.scene);
   const { geo, arr } = body;
+  if (pose !== "站著") return restModel(body, extras, pose);
   const { flipped } = normalizeRig(arr, extras.map((p) => p.arr));
   geo.setAttribute("position", new THREE.BufferAttribute(arr, 3));
   geo.deleteAttribute("normal");
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
-  const rig = analyzeRig(arr, flipped);
+  const rig: RigInfo = analyzeRig(arr, flipped);
   const skel = buildSkeleton(arr, rig, geo.index ? (geo.index.array as ArrayLike<number>) : null);
   geo.setAttribute("skinIndex", new THREE.BufferAttribute(skel.skinIndex, 4));
   geo.setAttribute("skinWeight", new THREE.BufferAttribute(skel.skinWeight, 4));
@@ -98,8 +108,11 @@ export async function loadPetModel(url: string): Promise<PetModel> {
   const head = BONES.indexOf("head");
   return {
     mesh,
-    rig,
     skel,
+    headYaw: skel.headYaw,
+    fit: 1,
+    length: rig.length,
+    width: rig.width,
     update: (f) => {
       solvePose(skel, f, solved);
       bones[0].position.copy(solved.pos[0]);
@@ -114,18 +127,68 @@ export async function loadPetModel(url: string): Promise<PetModel> {
   };
 }
 
+/** 坐著、趴著的模型：只有兩根骨頭（身體呼吸、頭輕輕轉），不會走動。 */
+function restModel(body: Part, extras: Part[], pose: Pose): PetModel {
+  normalizeRest(body.arr, extras.map((p) => p.arr));
+  const r = restRig(body.arr, pose);
+  const n = body.arr.length / 3;
+  const idx = new Uint16Array(n * 4), w = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) { idx[i * 4 + 1] = 1; w[i * 4] = 1 - r.head[i]; w[i * 4 + 1] = r.head[i]; }
+  const trunk = new THREE.Bone(), head = new THREE.Bone();
+  head.position.set(...r.neck);
+  trunk.add(head);
+  trunk.updateMatrixWorld(true);
+  const skeleton = new THREE.Skeleton([trunk, head]);
+  const make = ({ geo, arr, old }: Part, si: Uint16Array, sw: Float32Array) => {
+    geo.setAttribute("position", new THREE.BufferAttribute(arr, 3));
+    geo.deleteAttribute("normal");
+    geo.computeBoundingBox();
+    geo.setAttribute("skinIndex", new THREE.BufferAttribute(si, 4));
+    geo.setAttribute("skinWeight", new THREE.BufferAttribute(sw, 4));
+    const m = new THREE.SkinnedMesh(geo, basicMat(old));
+    m.frustumCulled = false;
+    return m;
+  };
+  const mesh = make(body, idx, w);
+  mesh.add(trunk);
+  mesh.bind(skeleton);
+  const parts = extras.map((p) => {
+    const sk = copyNearestSkin(body.arr, idx, w, p.arr);
+    const m = make(p, sk.skinIndex, sk.skinWeight);
+    m.bind(skeleton, mesh.bindMatrix);
+    mesh.add(m);
+    return m;
+  });
+  const e = new THREE.Euler(0, 0, 0, "YXZ");
+  return {
+    mesh, skel: null, headYaw: 0, fit: r.fit, length: r.length * r.fit, width: r.width * r.fit,
+    update: (f) => {
+      const b = Math.sin(f.breath);
+      trunk.scale.set(1, 1 + 0.01 * b, 1 + 0.008 * b);
+      // 轉多了會扯到脖子，只轉一點點
+      head.quaternion.setFromEuler(e.set(f.tilt * 0.3, Math.max(-0.28, Math.min(0.28, f.look * 0.3)), -f.nod * 0.3));
+    },
+    mouth: (out) => head.getWorldPosition(out),
+    dispose: () => {
+      skeleton.dispose();
+      for (const m of [mesh, ...parts]) { m.geometry.dispose(); const pm = m.material as THREE.MeshBasicMaterial; pm.map?.dispose(); pm.dispose(); }
+    },
+  };
+}
+
 /**
  * 給手機內建 AR（iPhone 快速查看、Android Scene Viewer）用的真實大小模型：
- * 腳底在地板、高度＝heightM 公尺、側面朝向使用者（頭朝右）。回傳 GLB 檔內容。
+ * 腳底在地板、大小照站著時的身高 standM 公尺換算（趴著的會矮一些）、側面朝向使用者（頭朝右）。回傳 GLB 檔內容。
  * iPhone 需要的 USDZ 由 model-viewer 從這個 GLB 自動轉出。
  */
-export async function realSizeGlb(url: string, heightM: number): Promise<ArrayBuffer> {
+export async function realSizeGlb(url: string, standM: number, pose: Pose = "站著"): Promise<ArrayBuffer> {
   const [{ GLTFExporter }, gltf] = await Promise.all([
     import("three/addons/exporters/GLTFExporter.js"),
     new GLTFLoader().loadAsync(url),
   ]);
   const { body, extras } = partsOf(gltf.scene);
-  normalizeRig(body.arr, extras.map((p) => p.arr));
+  (pose === "站著" ? normalizeRig : normalizeRest)(body.arr, extras.map((p) => p.arr));
+  const heightM = standM * (pose === "站著" ? 1 : restRig(body.arr, pose).fit);
   const scene = new THREE.Scene();
   for (const { geo, arr, old } of [body, ...extras]) {
     for (let i = 0; i < arr.length; i++) arr[i] *= heightM;
