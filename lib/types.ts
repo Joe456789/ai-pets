@@ -194,6 +194,8 @@ export type ReminderDoc = {
 };
 
 /* 紀念與告別 */
+/** 做 3D 的那張照片裡牠的姿勢。趴著包含躺著、蜷著。 */
+export type Pose = "站著" | "坐著" | "趴著";
 export type MemorialStatus = "排隊中" | "製作中" | "完成" | "失敗";
 
 export type MemorialDoc = {
@@ -214,8 +216,18 @@ export type MemorialDoc = {
   /** 工作站說要晚點再做（例如 TRELLIS.2 今天的免費額度用完），這個時間之前不會被領走。 */
   retryAfter?: string;
   retries?: number;
-  /** 用哪個模型做的：trellis2（Hugging Face 上的 TRELLIS.2）或 trellis（本機舊版）。 */
+  /** 用哪個模型做的：trellis2（Hugging Face 上的 TRELLIS.2）、trellis-mv（本機舊版＋AI 畫的四視圖）或 trellis（本機舊版）。 */
   engine?: string;
+  /** AI 看第一張照片判斷的姿勢；還沒判斷過就沒有（見 lib/pose.ts）。 */
+  pose?: Pose;
+  /** 可以單張拿去做 3D 的側面照有幾張（第一張最適合）。第一張做出來是扁的，工作站會換下一張側面照重做。
+   *  有四視圖時：第一張（AI 畫的左側）加上接在四視圖後面的飼主側面照。 */
+  sides?: number;
+  /** 開頭有 AI 依飼主照片畫的圖（飼主確認過像牠），不是真的照片。 */
+  drawn?: boolean;
+  /** 開頭幾張是 AI 畫的四視圖（左側、正面、右側、背面，同一個站姿），工作站會一起拿來做 3D。
+   *  沒有這個欄位、但 drawn 是 true 的舊資料：只有第一張是 AI 畫的側面照。 */
+  views?: number;
   glb?: string;
   error?: string;
   shareToken?: string;

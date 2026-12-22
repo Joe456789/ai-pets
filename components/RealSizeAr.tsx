@@ -1,12 +1,13 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import type { Pose } from "@/lib/types";
 
 type ModelViewerElement = HTMLElement & { canActivateAR: boolean; activateAR: () => Promise<void> };
 
 /**
  * 「放在身邊看看」：把 3D 模型調成真實高度，交給手機內建 AR（iPhone 快速查看、Android Scene Viewer），系統會自己偵測地板。
  */
-export function RealSizeAr({ modelUrl, heightCm, name }: { modelUrl: string; heightCm: number; name: string }) {
+export function RealSizeAr({ modelUrl, heightCm, name, pose }: { modelUrl: string; heightCm: number; name: string; pose?: Pose }) {
   const el = useRef<ModelViewerElement | null>(null);
   const [state, setState] = useState<"preparing" | "ready" | "unsupported" | "error">("preparing");
 
@@ -16,7 +17,7 @@ export function RealSizeAr({ modelUrl, heightCm, name }: { modelUrl: string; hei
     (async () => {
       try {
         const [{ realSizeGlb }] = await Promise.all([import("@/lib/petModel"), import("@google/model-viewer")]);
-        const data = await realSizeGlb(modelUrl, heightCm / 100);
+        const data = await realSizeGlb(modelUrl, heightCm / 100, pose);
         if (cancelled) return;
         blobUrl = URL.createObjectURL(new Blob([data], { type: "model/gltf-binary" }));
         const mv = document.createElement("model-viewer") as ModelViewerElement;
@@ -46,7 +47,7 @@ export function RealSizeAr({ modelUrl, heightCm, name }: { modelUrl: string; hei
       el.current = null;
       if (blobUrl) URL.revokeObjectURL(blobUrl);
     };
-  }, [modelUrl, heightCm, name]);
+  }, [modelUrl, heightCm, name, pose]);
 
   const label = { preparing: "準備中…", ready: "放在身邊看看（AR）", unsupported: "用手機開啟可以放在身邊看", error: "AR 暫時無法使用" }[state];
   return <button className="btn" disabled={state !== "ready"} onClick={() => void el.current?.activateAR()}>{label}</button>;

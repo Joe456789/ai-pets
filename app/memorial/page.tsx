@@ -2,7 +2,7 @@ import Link from "next/link";
 import { DemoBanner, SignInCard } from "@/components/Gate";
 import { Badge, PageHead, PetAvatar } from "@/components/ui";
 import { currentUid } from "@/lib/auth";
-import { isDemo, listMemorials, listPets } from "@/lib/repo";
+import { isDemo, listMemorials, listPets, realPhotoOf } from "@/lib/repo";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +21,7 @@ export default async function MemorialHome() {
       <div className="list">
         {memorials.map((m) => (
           <Link className="item" key={m.id} href={`/memorial/${m.id}`}>
-            <PetAvatar name={m.petName} photo={photoOf.get(m.petId) ?? m.photos[0]} />
+            <PetAvatar name={m.petName} photo={photoOf.get(m.petId) ?? realPhotoOf(m)} />
             <div className="grow"><b>{m.petName}</b><br /><span className="small muted">{m.status === "完成" ? "3D 紀念" : "3D 製作"}</span></div>
             <Badge>{m.status}</Badge>
           </Link>

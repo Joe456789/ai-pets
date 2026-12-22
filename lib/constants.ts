@@ -4,3 +4,7 @@ export const HEALTH_NOTICE =
 
 /** 生前留下 3D 要拍幾個角度：左、右、前、後、上、下，全部必填。 */
 export const KEEPSAKE_MAX = 6;
+/** 一次最多可以選幾張讓 AI 挑；送出時只留最好的 KEEPSAKE_MAX 張。 */
+export const PICK_MAX = 10;
+/** AI 畫的四視圖切成幾張（左側、正面、右側、背面），放在飼主照片前面一起送出。 */
+export const VIEWS = 4;

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { notifyMemorialReady } from "@/lib/line/handler";
 import { saveGlb } from "@/lib/media";
+import { poseOf } from "@/lib/pose";
 import { getMemorial, updateMemorial } from "@/lib/repo";
 import { denied, workerAuthorized } from "@/lib/worker";
 
@@ -13,6 +14,7 @@ export async function POST(req: Request) {
     const glb = await saveGlb(m.uid, Buffer.from(await req.arrayBuffer()));
     const engine = new URL(req.url).searchParams.get("engine") ?? "";
     await updateMemorial(m.id, { status: "完成", glb, error: "", retryAfter: "", ...(engine ? { engine: engine.slice(0, 20) } : {}) });
+    await poseOf(m); // 先看好牠在照片裡是站著、坐著還是趴著，飼主打開時就不用等
     await notifyMemorialReady(m.uid, m.petName, m.id, m.keepsake);
     return NextResponse.json({ ok: true });
   } catch (e) {

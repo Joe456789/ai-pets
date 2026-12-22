@@ -3,12 +3,14 @@ import { notFound } from "next/navigation";
 import { retryMemorialAction, shareMemorialAction } from "@/app/actions";
 import { ActionButton } from "@/components/ActionButton";
 import { DemoBanner } from "@/components/Gate";
+import { CancelMemorial } from "@/components/CancelMemorial";
 import { MemorialViewer } from "@/components/MemorialViewer";
 import { RealSizeAr } from "@/components/RealSizeAr";
 import { TributeEditor } from "@/components/TributeEditor";
 import { currentUid } from "@/lib/auth";
 import { signedUrl } from "@/lib/media";
-import { getMemorial, getPet, isDemo } from "@/lib/repo";
+import { poseOf } from "@/lib/pose";
+import { getMemorial, getPet, isDemo, realPhotoOf } from "@/lib/repo";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +28,7 @@ export default async function MemorialPage({ params, searchParams }: { params: P
   // 分享頁的訪客沒有登入，私人檔案要帶簽章才讀得到。
   const asset = (u: string) => (u.startsWith("/files/") && !owner ? signedUrl(u) : u);
   const keep = Boolean(m.keepsake);
+  const pose = m.status === "完成" && m.glb ? await poseOf(m) : undefined;
   // 工作站排到之後再做（例如 TRELLIS.2 今天的免費額度用完）
   const later = m.status === "排隊中" && m.retryAfter && new Date(m.retryAfter) > new Date()
     ? new Intl.DateTimeFormat("zh-TW", { timeZone: "Asia/Taipei", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(m.retryAfter))
@@ -38,12 +41,12 @@ export default async function MemorialPage({ params, searchParams }: { params: P
       {owner && <DemoBanner uid={m.uid} />}
       <article className="memorial">
         {m.status === "完成" && m.glb ? (
-          <MemorialViewer url={asset(m.glb)} name={m.petName} />
+          <MemorialViewer url={asset(m.glb)} name={m.petName} pose={pose} />
         ) : (
           <div className="memorial-stage" style={{ display: "grid", placeItems: "center", padding: 20, textAlign: "center" }}>
             <div className="stack" style={{ justifyItems: "center" }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              {m.photos[0] && <img src={asset(m.photos[0])} alt={`${m.petName}的照片`} style={{ width: 180, height: 180, objectFit: "cover", borderRadius: "50%", border: "4px solid rgba(255,255,255,.25)" }} />}
+              {realPhotoOf(m) && <img src={asset(realPhotoOf(m)!)} alt={`${m.petName}的照片`} style={{ width: 180, height: 180, objectFit: "cover", borderRadius: "50%", border: "4px solid rgba(255,255,255,.25)" }} />}
               <span className="status-pill">{m.status === "失敗" ? "這次沒有做成功" : m.status === "製作中" ? "3D 工作站正在重建牠的樣子…" : later ? `今天的製作量滿了，${later}之後會自動繼續` : "排隊中，輪到時就會開始製作"}</span>
               {m.status === "失敗" && <span className="small">{m.error}</span>}
               {m.status !== "失敗" && <span className="small" style={{ opacity: .8 }}>完成後會用 LINE 通知你。</span>}
@@ -57,7 +60,7 @@ export default async function MemorialPage({ params, searchParams }: { params: P
           {!keep && m.tributeOk && m.tribute && <p className="tribute">{m.tribute}</p>}
           <div className="row" style={{ marginTop: 16 }}>
             {m.status === "完成" && m.glb && <Link className="btn primary" href={`/memorial/${m.id}/ar${!owner && t ? `?t=${t}` : ""}`}>打開鏡頭，讓{m.petName}陪你</Link>}
-            {m.status === "完成" && m.glb && <RealSizeAr modelUrl={asset(m.glb)} heightCm={m.heightCm} name={m.petName} />}
+            {m.status === "完成" && m.glb && <RealSizeAr modelUrl={asset(m.glb)} heightCm={m.heightCm} name={m.petName} pose={pose} />}
             {editable && m.status === "失敗" && <ActionButton label="重新排隊" run={retryMemorialAction.bind(null, m.id)} />}
             {editable && keep && <Link className="btn" href={`/pets/${m.petId}/keep`}>重拍</Link>}
           </div>
@@ -66,6 +69,13 @@ export default async function MemorialPage({ params, searchParams }: { params: P
 
       {editable && (
         <div className="stack" style={{ marginTop: 16 }}>
+          {m.status !== "完成" && (
+            <section className="card stack">
+              <h2 style={{ margin: 0 }}>不想做了？</h2>
+              <p className="small">還沒做好的 3D 可以取消，這次上傳的照片會一起刪掉。</p>
+              <CancelMemorial id={m.id} name={m.petName} back={keep ? `/pets/${m.petId}` : "/memorial"} />
+            </section>
+          )}
           {!keep && <TributeEditor id={m.id} initial={m.tribute} hasMemories={Boolean(m.memories.trim())} />}
           <section className="card stack">
             <h2 style={{ margin: 0 }}>分享給家人朋友</h2>

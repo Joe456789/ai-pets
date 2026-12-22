@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { generateJson, type AiPart } from "@/lib/ai/gemini";
+import { generateImage, generateJson, type AiPart } from "@/lib/ai/gemini";
 import { generateJsonOpenAI, openaiConfigured } from "@/lib/ai/openai";
 import { REGION_HINT, REGIONS } from "@/lib/furRegions";
 import { findBannedClaim } from "@/lib/ai/guard";
@@ -126,6 +126,19 @@ export async function checkShapePhoto(scope: string, photo: AiPart): Promise<Sha
   return { ...r, ok: r.animal && r.standing && r.side && r.wholeBody };
 }
 
+/* 做好的 3D 是什麼姿勢：決定能不能走動、要放多大 */
+const poseSchema = z.object({ pose: z.enum(["站著", "坐著", "趴著"]) });
+
+/** 判斷照片裡的貓狗是站著、坐著還是趴著。只看姿勢，不評論健康。 */
+export async function classifyPose(scope: string, photo: AiPart) {
+  const system = `${COMMON_RULES}
+工作：看照片裡的貓或狗現在是什麼姿勢，選一個：
+- 站著：屁股離開地面，身體靠四隻腳撐起來（走路、跑步也算）。長毛或短腿看不清楚腳時，看身體有沒有被腳撐起來。
+- 坐著：屁股貼在地上，前腳撐著、上半身直立。
+- 趴著：肚子或身體側面貼在地上、床上或別人身上，包含躺著、側躺、翻肚、蜷起來睡、母雞蹲，以及被抱著。`;
+  return (await generateJson({ scope, system, parts: [photo, { text: "牠是什麼姿勢？" }], schema: poseSchema, temperature: 0 })).pose;
+}
+
 /* 其他角度：只要是同一種姿勢（站著）就好，不要求從側面 */
 const standSchema = z.object({ animal: z.boolean(), standing: z.boolean(), rightAngle: z.boolean(), problem: z.string() });
 
@@ -144,15 +157,18 @@ export async function checkStandingPhoto(scope: string, photo: AiPart, angle: st
 /* 生前 3D：飼主隨便上傳，AI 判斷每張是哪個角度 */
 export const PHOTO_ANGLES = ["側面", "正面", "背面", "上面", "下面", "其他"] as const;
 export type PhotoAngle = (typeof PHOTO_ANGLES)[number];
+const point = z.array(z.number()).length(2);
 const classifySchema = z.object({
   animal: z.boolean(),
   standing: z.boolean(),
   angle: z.enum(PHOTO_ANGLES),
+  chest: point.describe("胸口（兩隻前腳上方）的位置 [y, x]，0 到 1000"),
+  rump: point.describe("屁股（尾巴根部）的位置 [y, x]，0 到 1000"),
   wholeBody: z.boolean(),
   feet: z.boolean(),
   problem: z.string(),
 });
-export type PhotoCheck = z.infer<typeof classifySchema>;
+export type PhotoCheck = Omit<z.infer<typeof classifySchema>, "chest" | "rump"> & { facing: "左" | "右" | "看不出來" };
 
 /** 判斷一張照片是從哪個角度拍的，以及牠是不是站著、有沒有拍到全身。只看構圖和姿勢，不評論健康。 */
 export async function classifyKeepsakePhoto(scope: string, photo: AiPart): Promise<PhotoCheck> {
@@ -165,10 +181,33 @@ export async function classifyKeepsakePhoto(scope: string, photo: AiPart): Promi
   正面＝從牠前面拍，主要看到臉和胸口；背面＝從後面拍，主要看到屁股、後腳和尾巴；
   上面＝從正上方往下拍，主要看到整個背；下面＝從低處往上拍，看得到肚子和四隻腳；
   其他＝都不像（例如只拍到頭的特寫、太斜、看不出來）。
+- chest、rump：標出胸口（兩隻前腳上方）和屁股（尾巴根部）在照片裡的位置 [y, x]，0 到 1000，x 是從左邊算起。看身體，不要看頭轉向哪裡。看不到就估計大概的位置。
 - wholeBody：頭、四隻腳和尾巴大致都在畫面裡（上面、下面角度看得到整個身體輪廓就算）。
 - feet：四隻腳從腳踝到腳掌都看得清楚。只要有一隻的腳掌被草、地毯、棉被、衣服、物品擋住，或被畫面切掉，就是 false（腳跟腳互相擋到一點沒關係）。
 - problem：牠不是站著、或看不到動物時，用一句溫和的白話說怎麼重拍；沒問題就填空字串。`;
-  return generateJson({ scope, system, parts: [photo, { text: "請判斷這張照片。" }], schema: classifySchema, temperature: 0 });
+  const { chest, rump, ...r } = await generateJson({ scope, system, parts: [photo, { text: "請判斷這張照片。" }], schema: classifySchema, temperature: 0 });
+  // 直接問 AI 朝左還是朝右，斜拍時常會答錯；請它標位置再自己比，準很多。差不到 5% 就當看不出來
+  const d = chest[1] - rump[1];
+  return { ...r, facing: r.angle !== "側面" || Math.abs(d) < 50 ? "看不出來" : d < 0 ? "左" : "右" };
+}
+
+/* 好幾張側面照一起比，挑出最適合做 3D 身形的那張。各自打分數時分數會擠在一起、每次不同，放在一起比穩定得多 */
+const pickSchema = z.object({
+  best: z.number().describe("最適合的那張的編號，從 1 開始"),
+  camera: z.enum(["和牠差不多高", "比牠高一點", "人站著往下拍"]),
+});
+
+/** photos 都是側面照；回傳最標準的那張的索引（0 起算），以及那張是不是蹲低拍的。只看構圖，不評論健康。 */
+export async function pickSidePhoto(scope: string, photos: AiPart[]): Promise<{ best: number; low: boolean }> {
+  const system = `${COMMON_RULES}
+工作：這幾張是同一隻貓或狗的側面照，3D 模型的身形只會照其中一張做。選出最像「標準正側面全身照」的那一張：
+- 最好的：鏡頭和牠差不多高、正對身體側面，像側面剪影；四隻腳分得開，從胸口到屁股的身體長度完全展開，頭、腳掌、尾巴都在畫面裡。
+- 比較差的：從人站著的高度往下拍（看得到很多背）、從斜前方或斜後方拍讓身體變短、頭或身體扭向鏡頭、腳掌被擋住或切掉。
+左邊或右邊都可以，不要因為方向挑。
+camera：你選的那張，鏡頭在多高的地方。看地板：地板佔了畫面一大片、看得到牠的背，就是「人站著往下拍」；鏡頭和牠的背差不多高，地板只在畫面下方一窄條、看得到牆或家具的側面，是「和牠差不多高」。`;
+  const parts: AiPart[] = photos.flatMap((p, i) => [{ text: `第 ${i + 1} 張：` }, p]);
+  const { best, camera } = await generateJson({ scope, system, parts: [...parts, { text: "哪一張最標準？" }], schema: pickSchema, temperature: 0 });
+  return { best: Math.max(0, Math.min(photos.length - 1, Math.round(best) - 1)), low: camera !== "人站著往下拍" };
 }
 
 /* 換毛色：只請 AI 指出照片裡「哪一塊是哪個部位」，顏色由程式從那塊的像素算，比 AI 直接報色碼準 */
@@ -193,4 +232,20 @@ ${REGIONS.map((r) => `  - ${r}：${REGION_HINT[r]}`).join("\n")}`;
   const req = { scope, system, parts: [photo, { text: "請標出這隻毛孩看得到的每個部位。" }], schema: furSchema, temperature: 0 };
   // 有設 OPENAI_API_KEY 就用 OpenAI，否則用 Gemini
   return openaiConfigured() ? generateJsonOpenAI(req) : generateJson(req);
+}
+
+/**
+ * 飼主的照片常是從上往下、斜斜拍的，而且每張姿勢都不一樣，直接拿去做 3D 常做成扁板，或幾張混成一團。
+ * 請 Gemini 參考所有照片，畫一張「同一隻、同一個站姿」的 2x2 四視圖（左側、正面、右側、背面），網頁再切成四張給 3D 用。飼主確認像牠才會用。
+ * 2026-12-16 用白色馬爾濟斯實測：四視圖交給本機舊版 TRELLIS 一起做，比單張斜 45 度交給 TRELLIS.2 完整、乾淨很多。
+ * 飾品（蝴蝶結、項圈、衣服）一律不畫：很薄，3D 做出來邊緣發黑、形狀糊掉（2026-12-16 正式站第一隻），飼主也決定都拿掉。
+ * 背景用白色：同一天實測淺灰背景在 TRELLIS.2 生成時三次都失敗（四視圖失敗時會退回 TRELLIS.2 做左側那格）。
+ */
+export async function drawTurnaround(scope: string, photos: AiPart[], kind: "貓" | "狗") {
+  const animal = kind === "貓" ? "cat" : "dog";
+  const prompt = `These photos all show the same real ${animal}. Draw THIS exact ${animal} — keep its exact coat colors and pattern, markings and where they are, fur length and texture, haircut, face, eyes, nose, ear shape, body proportions, leg length, and tail. Remove every accessory: no bows, ribbons, hair clips, collar, harness, tags, clothes or anything else it wears — show only the bare ${animal} with its natural fur (keep its haircut). Do not idealize it into a generic breed standard.
+Make a 2x2 turnaround reference sheet of this ${animal} for 3D reconstruction. The ${animal} keeps EXACTLY the same standing pose in all four panels (all four legs on the ground, legs slightly apart, head facing forward along the body, tail in the same position); only the camera moves around it, at the ${animal}'s shoulder height, same distance and same scale in every panel:
+top-left: left side view (${animal} facing left); top-right: front view; bottom-left: right side view (${animal} facing right); bottom-right: back view.
+Each panel shows the whole ${animal} with margin, plain pure white background, soft even studio lighting, no labels, no text, no borders between panels. Photorealistic, like photographs.`;
+  return generateImage({ scope, parts: [...photos, { text: prompt }], aspectRatio: "1:1", imageSize: "2K" });
 }

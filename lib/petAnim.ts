@@ -91,6 +91,8 @@ export type AnimInput = {
   restLook: number;
   /** 正在原地轉身（腳要跟著踏步） */
   turning?: boolean;
+  /** 多在意你：1 = 一直看著你（預設），0 = 看自己的前方。一直盯著人看會讓人不舒服，鏡頭模式會時看時不看。 */
+  gaze?: number;
 };
 
 export function stepAnim(s: AnimState, dt: number, o: AnimInput): Frame {
@@ -131,7 +133,7 @@ export function stepAnim(s: AnimState, dt: number, o: AnimInput): Frame {
   }
   const glance = s.t < s.glanceUntil && !moving ? s.glance : 0;
   // 頭一直看著你（走路時也是）；你在牠正後方時轉不過去，就看前面。頭最多左右各轉約 85 度
-  const toYou = Math.abs(wrap(o.look)) < 2.1 ? clamp(wrap(o.look), -1.5, 1.5) : 0;
+  const toYou = Math.abs(wrap(o.look)) < 2.1 ? clamp(wrap(o.look), -1.5, 1.5) * (o.gaze ?? 1) : 0;
   const want = clamp(toYou + glance, -1.5, 1.5);
   f.look = spring(s.look, clamp(want - o.restLook, -1.7, 1.7), moving ? 6 : 4.5, dt);
   if (!moving && !act && s.t > s.nextTilt) {

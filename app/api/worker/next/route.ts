@@ -7,5 +7,5 @@ export async function POST(req: Request) {
   if (!workerAuthorized(req)) return denied();
   const m = await claimNextMemorial();
   if (!m) return new Response(null, { status: 204 });
-  return NextResponse.json({ id: m.id, kind: m.kind, photos: m.photos.length });
+  return NextResponse.json({ id: m.id, kind: m.kind, photos: m.photos.length, sides: m.sides ?? 1, views: m.views ?? 0 });
 }

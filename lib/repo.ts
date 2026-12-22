@@ -155,6 +155,9 @@ export async function createMemorial(doc: Omit<MemorialDoc, "id" | "createdAt" |
   await db().set(`memorials/${full.id}`, full);
   return full;
 }
+/** 給人看的照片：第一張是 AI 畫的時候，改用飼主自己拍的。 */
+/** 第一張真的照片（跳過 AI 畫的圖）；全部都是 AI 畫的就用第一張。 */
+export const realPhotoOf = (m: Pick<MemorialDoc, "photos" | "drawn" | "views">) => m.photos[m.views ?? (m.drawn ? 1 : 0)] ?? m.photos[0];
 export const updateMemorial = (id: string, patch: Partial<MemorialDoc>) => db().update(`memorials/${id}`, { ...patch, updatedAt: nowIso() });
 
 export const deleteMemorial = (id: string) => db().delete(`memorials/${id}`);

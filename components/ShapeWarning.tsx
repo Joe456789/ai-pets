@@ -29,7 +29,7 @@ export function ShapeWarning({ text, onAccept, busy }: { text: string; onAccept:
     <div className="notice stack" style={{ gap: 8 }}>
       <b>第一張照片可能做不好 3D</b>
       <span className="small">{text}</span>
-      <span className="tiny">3D 的身形照第一張做，牠站著、從側面拍到全身最好。可以換一張再送出。</span>
+      <span className="tiny">3D 的身形和姿勢都照第一張做，牠站著、從側面拍到全身最好，做出來才會走、會跑。如果手邊只有坐著或趴著的照片也沒關係，3D 會是牠坐著或趴著休息的樣子：會呼吸、會轉頭看你，但不會走動。</span>
       <button type="button" className="btn small" style={{ justifySelf: "start" }} disabled={busy} onClick={onAccept}>還是用這張送出</button>
     </div>
   );

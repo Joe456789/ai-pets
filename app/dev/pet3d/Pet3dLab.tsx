@@ -82,7 +82,7 @@ export function Pet3dLab() {
       const helper = new THREE.SkeletonHelper(m.mesh);
       helper.visible = false;
       scene.add(helper);
-      const s = m.skel;
+      const s = m.skel!;
       // 換毛色：把貼圖畫到畫布上，原本的像素留一份，每次都從原本的換，顏色才不會越換越偏
       const mat = m.mesh.material as THREE.MeshBasicMaterial;
       const map = mat.map;
