@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Db, Where } from "./index";
+import { dataDir } from "@/lib/offline";
 
 type Store = Map<string, Record<string, unknown>>;
 
@@ -9,7 +10,7 @@ type Store = Map<string, Record<string, unknown>>;
 const g = globalThis as unknown as { __llStore?: Store; __llMtime?: number };
 
 function filePath() {
-  return process.env.LL_DB_FILE ?? join(/*turbopackIgnore: true*/ process.cwd(), ".data", "db.json");
+  return process.env.LL_DB_FILE ?? join(/*turbopackIgnore: true*/ process.cwd(), dataDir(), "db.json");
 }
 
 function load(): Store {

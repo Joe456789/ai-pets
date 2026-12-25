@@ -151,6 +151,8 @@ export type AssessReport = {
   strengths: string[];
   prepare: string[];
   ifNotReady: string[];
+  /** 誰寫的：AI，或 AI 暫停時依規則整理（舊資料沒有這欄，當作 AI）。 */
+  by?: "ai" | "rules";
 };
 
 export type AssessmentDoc = {
@@ -180,6 +182,67 @@ export type RecordDoc = RecordDraft & {
   createdAt: string;
 };
 
+/* 飼養承諾書：終養不棄養的承諾、緊急照顧人和備案。放在 owners/{uid}/promises/{id}。 */
+export type PromiseDoc = {
+  id: string;
+  /** 給哪一隻（已經在養）；還在考慮時留空，petName 是「未來的毛孩」。 */
+  petId: string;
+  petName: string;
+  /** 飼主自己打的名字當作簽名。 */
+  signer: string;
+  /** 勾選的承諾條文（lib/promise.ts 的 key）。 */
+  items: string[];
+  /** 緊急照顧人：我生病、住院、出國時誰能馬上接手。 */
+  backup: { name: string; relation: string; contact: string; agreed: boolean } | null;
+  /** 真的照顧不了時，先做的事。 */
+  fallbacks: string[];
+  /** 想對牠說的話（選填）。 */
+  note: string;
+  /** 簽署日（台灣日期 2026-12-25）。 */
+  signedOn: string;
+  at: string;
+};
+
+/* 養前準備清單：一位飼主一份，放在 owners/{uid}/prepare/current。 */
+export type PrepareDoc = {
+  answers: import("@/lib/prepare").PrepareAnswers;
+  /** 打勾做完的項目 key */
+  done: string[];
+  at: string;
+};
+
+/* 家人共同照顧：飼主邀請家人（或承諾書上的緊急照顧人）一起看毛孩的照顧資料、一起收到提醒。放在 family/{id}。 */
+export type FamilyDoc = {
+  id: string;
+  ownerUid: string;
+  ownerName: string;
+  memberUid: string;
+  memberName: string;
+  at: string;
+};
+
+/** 家人邀請連結：family-invites/{token}，7 天內有效，用過一次就失效。 */
+export type InviteDoc = {
+  id: string;
+  ownerUid: string;
+  ownerName: string;
+  at: string;
+  expiresAt: string;
+  usedBy?: string;
+};
+
+/* 方案等候名單：付費方案還沒開放，先登記有興趣的人，用來估需求。放在 waitlist/{id}。 */
+export type WaitlistDoc = {
+  id: string;
+  interest: import("@/lib/plans").Interest;
+  /** 登入的人記 uid（之後用 LINE 通知）；沒登入的人留聯絡方式。 */
+  uid: string;
+  contact: string;
+  name: string;
+  note: string;
+  at: string;
+};
+
 export type ReminderDoc = {
   id: string;
   uid: string;
@@ -189,7 +252,7 @@ export type ReminderDoc = {
   text: string;
   sent: boolean;
   /** 沒寫就是回診提醒。生活變動提醒會帶上準備清單的頁面。 */
-  kind?: "回診" | "生活變動";
+  kind?: "回診" | "生活變動" | "承諾回顧";
   path?: string;
 };
 

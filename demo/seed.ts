@@ -9,7 +9,7 @@ import { changeReminder, planChange } from "@/lib/lifeChange";
 import { assessReadiness, costProfileOf } from "@/lib/readiness";
 import { DEMO_UID } from "@/lib/repo";
 import { taipeiDate } from "@/lib/time";
-import type { AssessAnswers, AssessmentDoc, CareItem, ChangeAnswers, ChangeDoc, LessonProgress, MemorialDoc, OwnerDoc, PetDoc, RecordDoc, ReminderDoc } from "@/lib/types";
+import type { AssessAnswers, AssessmentDoc, CareItem, ChangeAnswers, ChangeDoc, LessonProgress, MemorialDoc, OwnerDoc, PetDoc, PromiseDoc, RecordDoc, ReminderDoc } from "@/lib/types";
 
 // 示範帳號的虛構資料：一位飼主、一份評估、一隻在世的貓（三張虛構單據、一份搬家的準備清單）、一隻已離開的狗（3D 紀念）。
 // 用固定 ID，重複執行會覆蓋成最新日期。單據圖片是程式畫的，醫院和內容都是虛構的。
@@ -128,9 +128,19 @@ export async function seedDemo() {
   };
   await db.set(`owners/${uid}/changes/${change.id}`, change);
 
+  // 飼養承諾書：接麻糬回家那天簽的，緊急照顧人是姊姊。
+  const promise: PromiseDoc = {
+    id: "demo-promise-mochi", petId: "demo-mochi", petName: "麻糬", signer: "示範飼主",
+    items: ["lifelong", "never-abandon", "vet", "register", "neuter", "company", "change", "goodbye"],
+    backup: { name: "姊姊", relation: "家人", contact: "", agreed: true },
+    fallbacks: ["先請家人或朋友暫時幫忙", "做一次「生活變動檢查」找方法"],
+    note: "歡迎回家。以後不管搬到哪裡，都會帶著你。", signedOn: day(-398), at: iso(-398),
+  };
+  await db.set(`owners/${uid}/promises/${promise.id}`, promise);
+
   const memorial: MemorialDoc = {
     id: "demo-memorial-afu", uid, petId: "demo-afu", petName: "阿福", kind: "狗", heightCm: 65,
-    photos: [afuPhoto], glb: "/models/afu-v3.glb", status: "完成",
+    photos: [afuPhoto], glb: "/models/afu-v3.glb", status: "完成", pose: "站著",
     memories: "每天傍晚一定要去河堤散步，走到一半會停下來回頭確認我有沒有跟上。最喜歡趴在陽台曬太陽，聽到塑膠袋的聲音就會衝過來。",
     tribute: "阿福是個很有原則的大個子。每天傍晚，河堤散步是牠一定要守住的約定，走到一半還會停下來回頭，確認你有沒有跟上。午後的陽台是牠的地盤，一趴就是一個下午；但只要廚房傳來塑膠袋的聲音，牠總是第一個衝過來。十四年的日子裡，你陪牠走過每一段河堤，也陪牠走完了最後一段路。謝謝你，讓牠這一生都有人等、有人陪。",
     tributeOk: true, createdAt: iso(-55), updatedAt: iso(-55),

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { startSession } from "@/lib/auth";
+import { offline } from "@/lib/offline";
 import { ensureOwner } from "@/lib/repo";
 
 /**
@@ -7,6 +8,7 @@ import { ensureOwner } from "@/lib/repo";
  * 只相信 LINE 驗證回來的 sub（使用者 ID），不相信網頁自己傳的任何身分資料。
  */
 export async function POST(req: Request) {
+  if (offline()) return NextResponse.json({ error: "離線模式不能用 LINE 登入，請用本機測試登入" }, { status: 503 });
   const clientId = process.env.LINE_LOGIN_CHANNEL_ID;
   if (!clientId) return NextResponse.json({ error: "尚未設定 LINE 登入" }, { status: 503 });
   const { idToken } = (await req.json().catch(() => ({}))) as { idToken?: string };

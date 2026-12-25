@@ -6,9 +6,11 @@ import type { AssessReport, ReadinessResult } from "@/lib/types";
 
 const colorOf = (v: number) => (v >= 75 ? "var(--moss)" : v >= 55 ? "#c99a2e" : "var(--rose)");
 
-export function ReportView({ result, cost, report, aiError }: { result: ReadinessResult; cost: LifetimeCost; report: AssessReport | null; aiError?: string }) {
+export function ReportView({ result, cost, report, aiError, prepareQs }: { result: ReadinessResult; cost: LifetimeCost; report: AssessReport | null; aiError?: string; prepareQs?: string }) {
   const [profile, setProfile] = useState<CostProfile>(cost.profile);
   const c = profile === cost.profile ? cost : lifetimeCost(profile);
+  const byRules = report?.by === "rules";
+  const wait = result.verdict === "先等等";
   return (
     <div className="stack">
       <section className="card">
@@ -20,7 +22,10 @@ export function ReportView({ result, cost, report, aiError }: { result: Readines
           </div>
         </div>
         {report ? (
-          <p style={{ marginTop: 14 }}><span className="ai-tag">AI 說明</span>　{report.summary}</p>
+          <>
+            <p style={{ marginTop: 14 }}><span className="ai-tag">{byRules ? "依你的答案整理" : "AI 說明"}</span>　{report.summary}</p>
+            {byRules && aiError && <p className="tiny" style={{ marginTop: 6 }}>{aiError}，這份說明是依你的答案和固定規則整理的。</p>}
+          </>
         ) : (
           aiError && <p className="small muted" style={{ marginTop: 14 }}>{aiError}</p>
         )}
@@ -71,12 +76,21 @@ export function ReportView({ result, cost, report, aiError }: { result: Readines
 
       {report && (
         <section className="card">
-          <h2><span className="ai-tag">AI</span> 給你的建議</h2>
+          <h2>{!byRules && <><span className="ai-tag">AI</span> </>}給你的建議</h2>
           {report.strengths.length > 0 && <><p className="small"><b>做得好的地方</b></p><ul className="points small">{report.strengths.map((s) => <li key={s}>{s}</li>)}</ul></>}
           {report.prepare.length > 0 && <><p className="small" style={{ marginTop: 10 }}><b>開始前先準備</b></p><ul className="points small">{report.prepare.map((s) => <li key={s}>{s}</li>)}</ul></>}
           {report.ifNotReady.length > 0 && <><p className="small" style={{ marginTop: 10 }}><b>改變這些，就更適合了</b></p><ul className="points small">{report.ifNotReady.map((s) => <li key={s}>{s}</li>)}</ul></>}
         </section>
       )}
+      <section className="card">
+        <h2>下一步</h2>
+        <div className="list">
+          {wait && <a className="item" href="/assess"><div className="grow"><b>條件準備好了，再評估一次</b><br /><span className="small muted">先把「要先想清楚的地方」處理好，分數會跟著變</span></div><span aria-hidden>›</span></a>}
+          <a className="item" href={`/prepare${prepareQs ? `?${prepareQs}` : ""}`}><div className="grow"><b>養前準備清單</b><br /><span className="small muted">{wait ? "先看看接牠回家要準備什麼、要多少錢" : "接回家前、第一週、第一個月要做的事，已經帶入你的條件"}</span></div><span aria-hidden>›</span></a>
+          {!wait && <a className="item" href="/promise"><div className="grow"><b>簽一份飼養承諾書</b><br /><span className="small muted">寫下照顧一輩子的承諾，也先說好緊急時誰能接手</span></div><span aria-hidden>›</span></a>}
+          <a className="item" href="/learn"><div className="grow"><b>飼主小學堂</b><br /><span className="small muted">每次幾分鐘，先學會照顧的基本功</span></div><span aria-hidden>›</span></a>
+        </div>
+      </section>
       <Notice />
     </div>
   );

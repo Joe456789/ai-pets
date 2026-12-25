@@ -1,11 +1,13 @@
 import { z } from "zod";
 import { AiUnavailableError, assertQuota, recordUsage, type AiPart } from "@/lib/ai/gemini";
+import { offline } from "@/lib/offline";
 
 /** 目前只有換毛色的照片分析會用到；跟 Gemini 共用每月次數上限和用量紀錄。 */
-export const openaiConfigured = () => Boolean(process.env.OPENAI_API_KEY);
+export const openaiConfigured = () => Boolean(process.env.OPENAI_API_KEY) && !offline();
 const MODEL = () => process.env.OPENAI_MODEL ?? "gpt-4.1-mini";
 
 export async function generateJsonOpenAI<T>(opts: { scope: string; system: string; parts: AiPart[]; schema: z.ZodType<T>; temperature?: number }): Promise<T> {
+  if (offline()) throw new AiUnavailableError("AI 目前暫停使用（離線模式）");
   if (!process.env.OPENAI_API_KEY) throw new AiUnavailableError("尚未設定 OPENAI_API_KEY");
   await assertQuota(opts.scope);
   const content = opts.parts.map((p) => ("text" in p ? { type: "text", text: p.text } : { type: "image_url", image_url: { url: `data:${p.inlineData.mimeType};base64,${p.inlineData.data}` } }));

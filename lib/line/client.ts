@@ -1,4 +1,6 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { getDb } from "@/lib/db";
+import { offline } from "@/lib/offline";
 import type { LineCreds } from "@/lib/types";
 
 const API = "https://api.line.me";
@@ -24,6 +26,33 @@ export class LineApiError extends Error {
 }
 
 export function lineClient(creds: Pick<LineCreds, "channelAccessToken">) {
+  const real = realClient(creds);
+  return offline() ? outboxClient(real) : real;
+}
+
+/** 本機寄件匣裡的一則訊息（離線模式才有）。 */
+export type OutboxDoc = { id: string; to: string; via: "push" | "reply"; messages: LineMessage[]; at: string };
+
+/** 離線模式：不呼叫 LINE，要送的訊息寫進本機寄件匣（outbox/），/dev/outbox 看得到。 */
+function outboxClient(real: ReturnType<typeof realClient>): ReturnType<typeof realClient> {
+  const save = async (to: string, messages: LineMessage[], via: OutboxDoc["via"]) => {
+    const doc: OutboxDoc = { id: `${Date.now()}-${randomUUID().slice(0, 8)}`, to, via, messages, at: new Date().toISOString() };
+    await getDb().set(`outbox/${doc.id}`, doc);
+  };
+  const off = async (): Promise<never> => { throw new LineApiError("離線模式不連 LINE", 503); };
+  return {
+    ...real,
+    push: (to, messages) => save(to, messages, "push"),
+    reply: (_token, userId, messages) => save(userId, messages, "reply"),
+    getContent: async () => { throw new Error("離線模式沒辦法下載 LINE 的照片，請改在網頁上傳"); },
+    showLoading: async () => undefined,
+    getDisplayName: async () => null,
+    linkRichMenu: off, unlinkRichMenu: off, createRichMenu: off, uploadRichMenuImage: off,
+    deleteRichMenu: off, setDefaultRichMenu: off, setWebhook: off, testWebhook: off, getBotName: off,
+  };
+}
+
+function realClient(creds: Pick<LineCreds, "channelAccessToken">) {
   const headers = { Authorization: `Bearer ${creds.channelAccessToken}` };
   const json = { ...headers, "Content-Type": "application/json" };
   const post = (url: string, body: unknown) => fetch(url, { method: "POST", headers: json, body: JSON.stringify(body) });

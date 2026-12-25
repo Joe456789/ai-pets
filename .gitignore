@@ -5,5 +5,10 @@ next-env.d.ts
 *.tsbuildinfo
 
 .data
+.data-*
 !.env.example
 .claude/
+e2e/out/
+
+# 3D 動作實驗用的模型（不進版本）
+public/models/lab-*

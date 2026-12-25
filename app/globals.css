@@ -32,7 +32,17 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .site-nav { display: flex; gap: 4px; flex-wrap: wrap; }
 .site-nav a { text-decoration: none; font-size: 14px; color: var(--ink-2); padding: 4px 9px; border-radius: 999px; }
 .site-nav a:hover, .site-nav a[aria-current="page"] { background: var(--rose-soft); color: var(--rose-deep); }
+/* 手機瀏覽器（不在 LINE 裡）寬度不夠時，品牌名稱不能被擠成兩行（2026-12-22 截圖時看到「從此有／你」），選單改到下一行橫向捲動 */
+.brand { flex: none; white-space: nowrap; }
+@media (max-width: 560px) {
+  .site-head { flex-wrap: wrap; padding-bottom: 6px; }
+  .site-nav { width: 100%; flex-wrap: nowrap; overflow-x: auto; margin: 0 -9px; }
+  .site-nav a { flex: none; }
+}
+.offline-flag { margin: 0; padding: 3px 10px; text-align: center; font-size: 12px; background: var(--dusk); color: #fff; }
 .site-foot { max-width: 760px; margin: 0 auto; padding: 24px 16px 40px; font-size: 12.5px; color: var(--ink-3); display: grid; gap: 6px; }
+.foot-links { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 4px; }
+.foot-links a { color: var(--ink-2); }
 
 /* 共用元件 */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 9px 18px; font-weight: 500; cursor: pointer; text-decoration: none; text-align: center; max-width: 100%; }
@@ -141,6 +151,9 @@ ul.points { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 .memorial-stage { position: relative; height: min(64vh, 460px); touch-action: none; }
 .memorial-stage canvas { width: 100%; height: 100%; display: block; }
 .memorial-hint { position: absolute; left: 0; right: 0; bottom: 10px; text-align: center; font-size: 12.5px; color: rgba(246,239,230,.75); pointer-events: none; }
+.memorial-moves { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 4px 16px 10px; }
+.memorial-moves .chip { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.28); color: #f6efe6; }
+.memorial-moves .chip:active { background: rgba(255,255,255,.24); }
 .memorial-body { padding: 4px 20px 22px; }
 .memorial-body h1 { font: 900 30px/1.3 var(--serif); }
 .memorial-body .years { color: rgba(246,239,230,.75); font-size: 14px; }
@@ -230,9 +243,73 @@ fieldset.field legend { padding: 0; }
 .ar3d-arrow-icon { display: inline-block; transform: rotate(var(--ang, 0rad)); }
 .ar3d-play { position: absolute; left: 0; right: 0; bottom: max(14px, env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 0 10px; z-index: 2; }
 .ar3d-play .btn { background: rgba(255,255,255,.94); box-shadow: 0 4px 12px rgba(0,0,0,.18); }
+.ar3d-play .small-btn { padding: 6px 12px; font-size: 14px; background: rgba(255,255,255,.86); }
+.ar3d-break { flex-basis: 100%; height: 0; }
 @media (prefers-reduced-motion: reduce) { .ar3d-heart { animation-duration: .01s; } }
 .petcam.room .petcam-hint { color: var(--ink-2); text-shadow: none; }
 
 /* 真的地板（WebXR）：畫面畫在 AR 圖層，網頁只剩按鈕和提示 */
 .petcam.xr { background: transparent; }
 .petcam.xr .ar3d-canvas { visibility: hidden; }
+
+/* 飼養承諾書 */
+.check-row { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.check-row input { margin-top: 5px; width: 18px; height: 18px; flex: none; accent-color: var(--rose); }
+.promise-sheet { border: 2px solid var(--rose-soft); padding: 22px 20px; display: grid; gap: 12px; }
+.promise-kicker { font-size: 12px; letter-spacing: .12em; color: var(--rose); font-weight: 700; }
+.promise-title { font: 900 24px/1.35 var(--serif) !important; margin: 0 !important; }
+.promise-items { margin: 0; padding-left: 22px; display: grid; gap: 8px; }
+.promise-box { background: var(--paper); border-radius: 12px; padding: 10px 12px; }
+.promise-note { font-family: var(--serif); font-size: 17px; color: var(--rose-deep); }
+.promise-sign { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+@media print {
+  .site-head, .site-foot, .tabbar, .offline-flag, .no-print, .notice, nextjs-portal { display: none !important; }
+  body { background: #fff; }
+  .wrap { max-width: none; padding: 0; }
+  .card { border-color: #ccc; break-inside: avoid; }
+}
+
+/* 養前準備清單 */
+.prep-money { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.prep-money > div { background: var(--paper); border-radius: 12px; padding: 10px 12px; display: grid; }
+.prep-money b { font: 900 19px/1.3 var(--serif); }
+.prep-phase { font: 900 16px var(--serif); color: var(--moss); margin: 6px 0 0; }
+.prep-item.done .grow { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--ink-3); }
+
+/* 方案 */
+.plans { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.plan { display: grid; gap: 8px; align-content: start; }
+.plan-free { border: 2px solid var(--moss-soft); }
+.plan-price { font: 900 22px/1.3 var(--serif); color: var(--rose-deep); }
+.plan .btn { justify-self: start; }
+.hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+
+/* 營運數據：長條都用同一個顏色（比長短），數字用文字顏色 */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.stat { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; display: grid; gap: 2px; }
+.stat b { font: 700 28px/1.2 var(--sans); }
+.meters { display: grid; gap: 8px; }
+.meter { display: grid; grid-template-columns: minmax(90px, 9em) 1fr auto; gap: 10px; align-items: center; font-size: 14px; }
+.meter-name { min-width: 0; overflow-wrap: anywhere; }
+.meter-track { height: 10px; background: var(--paper); border-radius: 4px; overflow: hidden; }
+.meter-fill { display: block; height: 100%; background: var(--moss); border-radius: 0 4px 4px 0; min-width: 4px; }
+.meter-num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+@media (max-width: 420px) { .meter { grid-template-columns: 1fr auto; } .meter-track { grid-column: 1 / -1; grid-row: 2; } }
+.cols { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; align-items: end; height: 140px; margin-top: 8px; border-bottom: 1px solid var(--line); }
+.col { display: grid; grid-template-rows: 1fr auto; height: 100%; align-items: end; justify-items: center; gap: 4px; }
+.col-bar { width: 70%; max-width: 28px; min-height: 2px; background: var(--moss); border-radius: 4px 4px 0 0; align-self: end; }
+.col .tiny { font-size: 10.5px; }
+.ops-table { border-collapse: collapse; margin-top: 6px; font-variant-numeric: tabular-nums; }
+.ops-table th, .ops-table td { border-bottom: 1px solid var(--line); padding: 4px 14px 4px 0; text-align: left; }
+.ops-grid { display: grid; gap: 16px; margin-top: 16px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+
+/* 隱私權政策、使用條款 */
+.legal { display: grid; gap: 10px; line-height: 1.8; }
+.legal h2 { margin: 12px 0 0; font-size: 18px; }
+.legal ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.legal p { margin: 0; }
+
+/* 家人看到的毛孩資料 */
+.pet-facts { display: grid; grid-template-columns: 56px 1fr; gap: 4px 10px; margin: 0; font-size: 14px; }
+.pet-facts dt { color: var(--ink-3); }
+.pet-facts dd { margin: 0; }

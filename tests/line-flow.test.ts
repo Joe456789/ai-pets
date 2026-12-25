@@ -101,6 +101,35 @@ describe("LINE 飼主流程", () => {
     expect(lastText()).toContain("不是動物醫院的單據");
   });
 
+  it("AI 暫停時傳單據：不留照片，帶到網頁自己填", async () => {
+    const { AiUnavailableError } = await import("@/lib/ai/gemini");
+    const { readdirSync, existsSync } = await import("node:fs");
+    const pet = await repo.savePet(U, { name: "麻糬", kind: "貓" });
+    await press("a=record");
+    const dir = join(process.cwd(), ".data", "files", scopeOf(U));
+    const jpgs = () => (existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".jpg")).sort() : []);
+    const before = jpgs();
+    ai.generateJson.mockRejectedValueOnce(new AiUnavailableError("本月 AI 使用量已達上限，請下個月再試"));
+    await photo();
+    const out = lastText();
+    expect(out).toContain("沒辦法自動整理單據");
+    expect(out).toContain("打開網頁自己填");
+    expect(out).toContain(`/pets/${pet.id}/records`);
+    expect((await repo.getOwner(U))?.state).toEqual({ mode: "none" });
+    expect(jpgs()).toEqual(before);
+  });
+
+  it("打「承諾書」「準備清單」「方案」會給對應的頁面；說想放棄時還是先接住", async () => {
+    await say("我想簽承諾書");
+    expect(lastText()).toContain("/promise");
+    await say("養狗要準備什麼");
+    expect(lastText()).toContain("/prepare");
+    await say("方案");
+    expect(lastText()).toContain("/plans");
+    await say("我想放棄牠，不想再承諾了");
+    expect(lastText()).toContain("謝謝你願意說出來");
+  });
+
   it("沒選毛孩直接傳照片，會提示先按拍醫療單據", async () => {
     await photo();
     expect(lastText()).toContain("拍醫療單據");
@@ -180,6 +209,39 @@ describe("照顧日曆", () => {
     await press(`a=care_done&c=${c.id}`);
     expect(lastText()).toContain("找不到");
     expect((await repo.getCare(c.id))?.lastDone).toBe("");
+  });
+});
+
+describe("家人共同照顧", () => {
+  const MOM = "U00000000000000000000000000000002";
+  const STRANGER = "U00000000000000000000000000000003";
+  const asMom = (data: string) => handleLineEvents([{ type: "postback", webhookEventId: `e${seq++}`, replyToken: `r${seq}`, source: { type: "user", userId: MOM }, postback: { data } } as LineEvent]);
+  const asStranger = (data: string) => handleLineEvents([{ type: "postback", webhookEventId: `e${seq++}`, replyToken: `r${seq}`, source: { type: "user", userId: STRANGER }, postback: { data } } as LineEvent]);
+
+  it("照顧和回診提醒也傳給家人；生活變動提醒只給飼主；家人可以按完成，別人不行", async () => {
+    const { acceptInvite, createInvite } = await import("@/lib/family");
+    await repo.ensureOwner(U, "小明");
+    await acceptInvite((await createInvite(U, "小明")).id, MOM, "媽媽");
+    const pet = await repo.savePet(U, { name: "麻糬", kind: "貓" });
+    const today = taipeiDate();
+    const tomorrow = taipeiDate(new Date(Date.now() + 864e5));
+    // 明天到期（一加進來就到期的不推播）
+    const c = await repo.addCare({ uid: U, petId: pet.id, petName: "麻糬", kind: "驅蟲", label: "體內驅蟲", everyMonths: 1, lastDone: addMonths(tomorrow, -1) }, today);
+    await repo.addReminder({ id: "visit", uid: U, petId: pet.id, petName: "麻糬", date: tomorrow, text: "麻糬明天要回診。", sent: false });
+    await repo.addReminder({ id: "chg", uid: U, petId: pet.id, petName: "麻糬", date: tomorrow, text: "下週要搬家了。", sent: false, kind: "生活變動" });
+    await sendReminders(today);
+    const to = (uid: string) => lineCalls.pushes.filter((p) => p.to === uid).map((p) => JSON.stringify(p.messages));
+    expect(to(U)).toHaveLength(3);
+    expect(to(MOM)).toHaveLength(2);
+    expect(to(MOM).join()).toContain("小明");
+    expect(to(MOM).join()).toContain("體內驅蟲");
+    expect(to(MOM).join()).toContain("麻糬明天要回診");
+    expect(to(MOM).join()).not.toContain("搬家");
+    await asStranger(`a=care_done&c=${c.id}`);
+    expect(lastText()).toContain("找不到這個照顧項目");
+    await asMom(`a=care_done&c=${c.id}`);
+    expect(lastText()).toContain("記下來了");
+    expect((await repo.getCare(c.id))?.lastDone).toBe(today);
   });
 });
 

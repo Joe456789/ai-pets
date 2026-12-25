@@ -1,9 +1,10 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { addMonths, nextDueOf } from "@/lib/care";
 import { getDb } from "@/lib/db";
+import { OFFLINE_LINE, offline } from "@/lib/offline";
 import { nowIso, taipeiDate } from "@/lib/time";
 import type {
-  AssessmentDoc, CareItem, ChangeDoc, LessonProgress, LineCreds, MemorialDoc, MemorialStatus, OwnerDoc, OwnerState, PetDoc, RecordDoc, ReminderDoc,
+  AssessmentDoc, CareItem, ChangeDoc, LessonProgress, LineCreds, MemorialDoc, MemorialStatus, OwnerDoc, OwnerState, PetDoc, PrepareDoc, PromiseDoc, RecordDoc, ReminderDoc, WaitlistDoc,
 } from "@/lib/types";
 
 const db = () => getDb();
@@ -13,7 +14,8 @@ export const DEMO_UID = "demo-owner";
 export const isDemo = (uid: string) => uid === DEMO_UID;
 
 /* 平台 LINE 憑證：放在私密路徑，不會顯示在任何頁面 */
-export const getLineCreds = () => db().get<LineCreds>("private/line");
+// 離線模式用固定的假憑證：本機可以簽 webhook 測 LINE 流程，訊息只會寫進寄件匣。
+export const getLineCreds = async (): Promise<LineCreds | null> => (offline() ? { ...OFFLINE_LINE } : db().get<LineCreds>("private/line"));
 export const setLineCreds = (c: LineCreds) => db().set("private/line", c);
 
 /** LINE 重送的事件 ID 相同，只處理一次。 */
@@ -103,6 +105,38 @@ export async function saveChange(uid: string, input: Omit<ChangeDoc, "id" | "at"
   return doc;
 }
 export const addReminder = (r: ReminderDoc) => db().set(`reminders/${r.id}`, r);
+
+/* 飼養承諾書 */
+export async function listPromises(uid: string) {
+  const rows = await db().list<PromiseDoc>(`owners/${uid}/promises`);
+  return rows.sort((a, b) => b.at.localeCompare(a.at));
+}
+export const getPromise = (uid: string, id: string) => db().get<PromiseDoc>(`owners/${uid}/promises/${id}`);
+export async function savePromise(uid: string, input: Omit<PromiseDoc, "id" | "at">) {
+  const doc: PromiseDoc = { ...input, id: randomUUID(), at: nowIso() };
+  await db().set(`owners/${uid}/promises/${doc.id}`, doc);
+  return doc;
+}
+export async function deletePromise(uid: string, id: string) {
+  await db().delete(`owners/${uid}/promises/${id}`);
+  await db().delete(`reminders/pro-${id}`);
+}
+
+/* 養前準備清單 */
+export const getPrepare = (uid: string) => db().get<PrepareDoc>(`owners/${uid}/prepare/current`);
+export const savePrepare = (uid: string, doc: Omit<PrepareDoc, "at">) => db().set(`owners/${uid}/prepare/current`, { ...doc, at: nowIso() });
+
+/* 方案等候名單：同一個人（登入的 uid 或聯絡方式）同一個方案只記一筆，重複登記就更新。 */
+export const listWaitlist = () => db().list<WaitlistDoc>("waitlist");
+export async function joinWaitlist(input: Omit<WaitlistDoc, "id" | "at">) {
+  const who = input.uid || input.contact.toLowerCase();
+  const id = createHashId(`${who}|${input.interest}`);
+  const doc: WaitlistDoc = { ...input, id, at: nowIso() };
+  const isNew = !(await db().get<WaitlistDoc>(`waitlist/${id}`));
+  await db().set(`waitlist/${id}`, doc);
+  return { doc, isNew };
+}
+const createHashId = (s: string) => createHash("sha256").update(`waitlist:${s}`).digest("hex").slice(0, 24);
 
 /* 照顧日曆 */
 export async function listCare(uid: string) {
@@ -215,6 +249,7 @@ export async function deletePet(uid: string, petId: string): Promise<string[]> {
     await db().delete(`owners/${uid}/changes/${c.id}`);
     await db().delete(`reminders/chg-${c.id}`);
   }
+  for (const p of await listPromises(uid)) if (p.petId === petId) await deletePromise(uid, p.id);
   for (const m of await listMemorials(uid)) {
     if (m.petId !== petId) continue;
     files.push(...m.photos);

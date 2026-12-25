@@ -12,6 +12,8 @@ const TONE = { 低: "good", 中: "warn", 高: "bad" } as const;
 export function ChangeView({ plan, petName, change, aiNote, aiError, remindOn }: {
   plan: ChangePlan; petName: string; change: string; aiNote: string | null; aiError?: string; remindOn?: string | null;
 }) {
+  // 沒有 AI 說明時（AI 暫停或失敗），從清單挑出最該先做的一件事
+  const first = plan.steps.find((s) => s.phase === "現在")?.text ?? plan.steps[0]?.text;
   return (
     <div className="stack">
       <section className="card stack">
@@ -21,7 +23,8 @@ export function ChangeView({ plan, petName, change, aiNote, aiError, remindOn }:
         </div>
         <p>{plan.headline}</p>
         {plan.why.length > 0 && <p className="small muted">主要原因：{plan.why.join("、")}</p>}
-        {aiNote ? <p><span className="ai-tag">AI 說明</span>　{aiNote}</p> : aiError && <p className="small muted">{aiError}</p>}
+        {aiNote ? <p><span className="ai-tag">AI 說明</span>　{aiNote}</p> : first && <p><span className="ai-tag">先做這件事</span>　{first}</p>}
+        {!aiNote && aiError && <p className="tiny">{aiError}，上面這件事是從清單裡挑出來的。</p>}
         {remindOn && <p className="small">已設好提醒：{remindOn.slice(5).replace("-", "/")} 會用 LINE 提醒你再看一次這份清單。</p>}
       </section>
 

@@ -42,7 +42,7 @@ export function AssessForm() {
   if (res) {
     return (
       <div className="stack">
-        <ReportView result={res.result} cost={res.cost} report={res.report} aiError={res.aiError} />
+        <ReportView result={res.result} cost={res.cost} report={res.report} aiError={res.aiError} prepareQs={res.prepareQs} />
         <p className="small muted">{res.savedId ? "這份報告已存到你的帳號，之後可以在「我的毛孩」看到。" : "登入後做評估，報告會存到你的帳號。"}</p>
         <button className="btn" onClick={() => { setRes(null); setI(0); }}>重新評估</button>
       </div>
@@ -80,7 +80,7 @@ export function AssessForm() {
             <textarea value={why} maxLength={300} onChange={(e) => setWhy(e.target.value)} placeholder="例如：小時候家裡有養狗，現在工作穩定了，想要有個陪伴" aria-label="想補充的話" />
           </div>
           {error && <p className="error-box" style={{ marginTop: 10 }}>{error}</p>}
-          <button className="btn primary block" style={{ marginTop: 14 }} disabled={pending} onClick={submit}>{pending ? "AI 正在寫你的報告…" : "看我的評估報告"}</button>
+          <button className="btn primary block" style={{ marginTop: 14 }} disabled={pending} onClick={submit}>{pending ? "正在整理你的報告…" : "看我的評估報告"}</button>
         </>
       )}
     </div>

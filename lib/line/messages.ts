@@ -1,7 +1,8 @@
 import { HEALTH_NOTICE } from "@/lib/constants";
 import type { LineMessage } from "@/lib/line/client";
 import { quizOf, type Lesson } from "@/lib/lessons";
-import type { CareItem, PetDoc, RecordDraft, ReminderDoc } from "@/lib/types";
+import { offline, offlineBaseUrl } from "@/lib/offline";
+import type { CareItem, FamilyDoc, PetDoc, RecordDraft, ReminderDoc } from "@/lib/types";
 
 const ROSE = "#B5523B";
 const MOSS = "#2F5D50";
@@ -10,6 +11,7 @@ const MUTED = "#6B736D";
 
 /** LINE 裡打開網頁用 LIFF 網址，這樣網頁會自動知道是哪位飼主。沒有設定 LIFF 時退回一般網址。 */
 export function liffUrl(path: string) {
+  if (offline()) return `${offlineBaseUrl()}${path}`;
   const id = process.env.LIFF_ID;
   if (id) return `https://liff.line.me/${id}${path}`;
   return `${(process.env.APP_URL ?? "").replace(/\/$/, "")}${path}`;
@@ -70,7 +72,7 @@ export const WELCOME =
   "歡迎來到「從此有你」。\n\n從決定要不要養、照顧牠一輩子，到最後好好說再見，我們都陪著你。\n\n・飼養前評估：先想清楚時間、經濟、住處和家人\n・生活變動檢查：搬家、懷孕、出國時，幫你一步步準備\n・照顧日曆：驅蟲、疫苗、健檢，前一天用 LINE 提醒\n・飼主小學堂：依毛孩的月齡和季節，在對的時候上對的課\n・醫療單據：拍下看診單據，AI 幫你整理成紀錄\n・紀念與告別：用照片為離開的牠做一個 3D 紀念\n\n從下方選單開始，隨時打「說明」可以看使用說明。";
 
 export const HELP =
-  "使用說明\n\n【飼養前評估】回答 15 個問題，得到準備度報告和一輩子花費的粗估。\n【生活變動檢查】已經在養的人，遇到搬家、懷孕、出國、工作變忙時做，拿到分階段的準備清單；填了日期會在前一週提醒你。也可以直接在聊天室打「我要搬家」。\n【我的毛孩】新增或編輯毛孩，每隻都有醫療紀錄。\n【拍醫療單據】選毛孩後傳單據照片，AI 照原文整理，確認後才存檔；有回診日會在前一天提醒你。\n【照顧日曆】加入驅蟲、疫苗、健康檢查，到期前一天提醒，按「完成了」就幫你算下一次。\n【飼主小學堂】依毛孩的月齡排課：疫苗、結紮、老年健檢這類有時機的課，時間到了就推給你；平常每月一課，換季時有季節課。附小測驗，打「小學堂」隨時再來一課。\n【紀念與告別】上傳照片，為離開的毛孩做 3D 紀念。\n\n" + HEALTH_NOTICE;
+  "使用說明\n\n【飼養前評估】回答 15 個問題，得到準備度報告和一輩子花費的粗估。\n【養前準備清單】決定要養了，接回家前、第一週、第一個月要做的事和花費。打「準備清單」。\n【飼養承諾書】寫下照顧一輩子的承諾，先說好緊急時誰能接手，每年提醒你回顧。打「承諾書」。\n【生活變動檢查】已經在養的人，遇到搬家、懷孕、出國、工作變忙時做，拿到分階段的準備清單；填了日期會在前一週提醒你。也可以直接在聊天室打「我要搬家」。\n【我的毛孩】新增或編輯毛孩，每隻都有醫療紀錄。\n【拍醫療單據】選毛孩後傳單據照片，AI 照原文整理，確認後才存檔；有回診日會在前一天提醒你。\n【照顧日曆】加入驅蟲、疫苗、健康檢查，到期前一天提醒，按「完成了」就幫你算下一次。\n【家人共同照顧】邀請家人或緊急照顧人一起看照顧日曆和紀錄，提醒也會傳給他們。\n【飼主小學堂】依毛孩的月齡排課：疫苗、結紮、老年健檢這類有時機的課，時間到了就推給你；平常每月一課，換季時有季節課。附小測驗，打「小學堂」隨時再來一課。\n【紀念與告別】上傳照片，為離開的毛孩做 3D 紀念。\n\n" + HEALTH_NOTICE;
 
 export function linkCard(head: string, note: string, label: string, path: string): LineMessage {
   return card({ alt: head, head, note, buttons: [{ label, uri: liffUrl(path), primary: true }] });
@@ -108,6 +110,9 @@ export function savedRecordCard(petName: string, petId: string, followUp: string
 }
 
 export function reminderCard(r: Pick<ReminderDoc, "text" | "petId" | "kind" | "path">): LineMessage {
+  if (r.kind === "承諾回顧") {
+    return card({ alt: r.text, head: "承諾週年", tone: "moss", note: r.text, buttons: [{ label: "打開承諾書", uri: liffUrl(r.path ?? "/promise"), primary: true }] });
+  }
   if (r.kind === "生活變動") {
     return card({ alt: r.text, head: "生活變動提醒", tone: "moss", note: r.text, buttons: [{ label: "打開準備清單", uri: liffUrl(r.path ?? "/me"), primary: true }] });
   }
@@ -123,14 +128,25 @@ export const changeCard = () => linkCard(
 
 const slash = (d: string) => d.slice(5).replace("-", "/");
 
-export function careReminderCard(c: CareItem, today: string): LineMessage {
+/** 照顧提醒。family 有給時是傳給一起照顧的家人：多一列飼主，按鈕改成看家人的毛孩。 */
+export function careReminderCard(c: CareItem, today: string, family?: Pick<FamilyDoc, "id" | "ownerName">): LineMessage {
   const when = c.nextDue === today ? "今天" : `明天（${slash(c.nextDue)}）`;
+  const owner = family ? family.ownerName || "家人" : "";
   return card({
-    alt: `${c.petName}${when}該做${c.label}`, head: "照顧提醒", tone: "moss",
-    rows: [["毛孩", c.petName], ["項目", c.label], ["日期", when]],
-    note: "做完按「完成了」，我會幫你算下一次。間隔請照獸醫的建議。",
-    buttons: [{ label: "完成了", data: `a=care_done&c=${c.id}`, primary: true }, { label: "打開照顧日曆", uri: liffUrl("/care") }],
+    alt: `${owner ? `${owner}的` : ""}${c.petName}${when}該做${c.label}`, head: "照顧提醒", tone: "moss",
+    rows: [["毛孩", c.petName], ...(family ? [["飼主", owner] as [string, string]] : []), ["項目", c.label], ["日期", when]],
+    note: family ? "誰做都可以，做完按「完成了」，大家就知道已經做好了。" : "做完按「完成了」，我會幫你算下一次。間隔請照獸醫的建議。",
+    buttons: [
+      { label: "完成了", data: `a=care_done&c=${c.id}`, primary: true },
+      family ? { label: "看照顧資料", uri: liffUrl(`/family/${family.id}`) } : { label: "打開照顧日曆", uri: liffUrl("/care") },
+    ],
   });
+}
+
+/** 回診提醒傳給一起照顧的家人。 */
+export function familyVisitCard(r: Pick<ReminderDoc, "text">, f: Pick<FamilyDoc, "id" | "ownerName">): LineMessage {
+  const owner = f.ownerName || "家人";
+  return card({ alt: `${owner}的毛孩：${r.text}`, head: "回診提醒", note: `（${owner}的毛孩）${r.text}`, notice: true, buttons: [{ label: "看照顧資料", uri: liffUrl(`/family/${f.id}`) }] });
 }
 
 export function careDoneText(c: CareItem) {

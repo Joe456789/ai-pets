@@ -28,8 +28,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
         <Link className="step" href="/assess">
           <span className="step-n">1</span>
           <span className="tag">相遇之前</span>
-          <h2>飼養前評估</h2>
-          <p>15 個問題，看你的時間、經濟、住處、家人、未來幾年的變動，還有為什麼想養。規則算出準備度和風險，AI 寫成白話報告，再估算一輩子大約要花多少。</p>
+          <h2>飼養前評估、準備清單、承諾書</h2>
+          <p>15 個問題，看你的時間、經濟、住處、家人、未來幾年的變動，還有為什麼想養。規則算出準備度和風險，AI 寫成白話報告，再估算一輩子大約要花多少。決定要養了，照著養前準備清單備好用品和預備金，再簽一份飼養承諾書，先說好緊急時誰能接手。</p>
         </Link>
         <Link className="step mid" href="/me">
           <span className="step-n">2</span>
@@ -44,6 +44,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
           <p>當牠離開，用你手機裡的照片重建牠的 3D 樣子。可以轉動看看、用手機把牠放在身邊，再留下一段你們的故事。</p>
         </Link>
       </div>
+
+      <p className="small" style={{ marginTop: 12 }}>不用登入也能用：<Link href="/prepare">養前準備清單</Link>・<Link href="/promise">飼養承諾書</Link>・<Link href="/plans">方案</Link></p>
 
       <section className="card" style={{ marginTop: 18 }}>
         <h2>為什麼要做這件事</h2>

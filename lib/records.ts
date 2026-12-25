@@ -31,6 +31,37 @@ export function cleanDraft(d: RecordDraft): RecordDraft {
   };
 }
 
+/** 飼主自己填或修改紀錄時的欄位（都是文字，一行一個項目）。 */
+export type RecordFields = { visitDate: string; clinic: string; items: string; meds: string; followUp: string; total: string };
+
+const lines = (s: string) => s.split(/\n|、/).map((x) => x.trim()).filter(Boolean);
+
+/** 紀錄轉成表單欄位：項目寫成「名稱（補充）」，藥品寫成「藥名：用法」。 */
+export function recordToFields(d: Pick<RecordDraft, "visitDate" | "clinic" | "items" | "meds" | "followUp" | "total">): RecordFields {
+  return {
+    visitDate: d.visitDate, clinic: d.clinic, followUp: d.followUp, total: d.total === null ? "" : String(d.total),
+    items: d.items.map((i) => (i.note ? `${i.name}（${i.note}）` : i.name)).join("\n"),
+    meds: d.meds.map((m) => (m.usage ? `${m.name}：${m.usage}` : m.name)).join("\n"),
+  };
+}
+
+/** 表單欄位轉回紀錄，再過一次 cleanDraft。名詞解釋只沿用 AI 原本寫的（keepTerms）。 */
+export function fieldsToDraft(f: RecordFields, keepTerms: RecordDraft["terms"] = []): RecordDraft {
+  const items = lines(f.items).map((x) => {
+    const m = /^(.*?)[（(]([^（）()]*)[）)]$/.exec(x);
+    return m && m[1].trim() ? { name: m[1].trim().slice(0, 60), note: m[2].trim().slice(0, 60) } : { name: x.slice(0, 60), note: "" };
+  });
+  const meds = lines(f.meds).map((x) => {
+    const i = x.search(/[：:]/);
+    return i > 0 ? { name: x.slice(0, i).trim().slice(0, 60), usage: x.slice(i + 1).trim().slice(0, 80) } : { name: x.slice(0, 60), usage: "" };
+  });
+  const total = Number(f.total.replace(/[,，\s元]/g, ""));
+  return cleanDraft({
+    isMedicalDoc: true, visitDate: f.visitDate, clinic: f.clinic, items, meds, followUp: f.followUp,
+    total: f.total.trim() && Number.isFinite(total) ? total : null, terms: keepTerms,
+  });
+}
+
 /** 依年份加總醫療花費（只算有寫金額的單據）。 */
 export function spendByYear(records: RecordDoc[]) {
   const out = new Map<string, number>();
