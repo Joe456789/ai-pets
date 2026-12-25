@@ -1,20 +1,33 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { newAnim, stepAnim, triggerAct, type PetAct } from "@/lib/petAnim";
+import { idleStep, newAnim, setPosture, spinTurn, stepAnim, triggerAct, type PetAct, type Posture } from "@/lib/petAnim";
 import { loadPetModel } from "@/lib/petModel";
 import type { Pose } from "@/lib/types";
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
+/** 可以叫牠做的動作 */
+type Move = { label: string; act?: PetAct; posture?: Posture };
+const MOVES: Move[] = [
+  { label: "坐下", posture: "sit" }, { label: "趴下", posture: "down" }, { label: "握手", act: "paw" }, { label: "拜託", act: "beg" },
+  { label: "轉圈", act: "spin" }, { label: "翻滾", act: "rollover" }, { label: "翻肚", act: "wiggle" }, { label: "伸懶腰", act: "stretch" },
+  { label: "抖一抖", act: "shake" }, { label: "抓癢", act: "scratch" }, { label: "睡覺", posture: "side" }, { label: "起來", posture: "stand" },
+];
+/** 紀念頁的個性：安靜、溫和，偶爾才調皮一下 */
+const GENTLE = { energy: 0.25, affection: 0.6, calm: 0.6, curious: 0.4 };
+
 /**
- * 3D 紀念：用照片重建的模型，加上自動綁好的骨架，讓牠安靜地站著呼吸、偶爾歪頭搖尾巴、轉頭看你。
+ * 3D 紀念：用照片重建的模型，加上自動綁好的骨架。牠會自己找事做：聞聞、歪頭、搖尾巴、坐下、抓癢、繞一圈趴下、睡一下、伸懶腰、抖一抖，
+ * 也可以按下面的按鈕叫牠坐下、趴下、握手、轉圈…
  * 照片裡坐著或趴著的，就照那個姿勢安靜地休息、呼吸。
- * 左右拖曳可以轉動；點一下就像摸摸牠。
+ * 左右拖曳可以轉動；點一下就像摸摸牠（睡著了會醒來）。
  */
 export function MemorialViewer({ url, name, pose = "站著" }: { url: string; name: string; pose?: Pose }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  const doMove = useRef<(m: Move) => void>(() => undefined);
+  const standing = pose === "站著";
 
   useEffect(() => {
     const canvas = canvasRef.current!;
@@ -57,8 +70,13 @@ export function MemorialViewer({ url, name, pose = "站著" }: { url: string; na
     const anim = newAnim();
     let yaw = -0.55, yawVel = 0, dragging = false, lastX = 0, moved = 0;
     let nextAct = 6, actIdx = 0;
-    const ACTS: PetAct[] = pose === "站著" ? ["tilt", "wag", "sit", "tilt", "wag"] : ["tilt"];
     let raf = 0, disposed = false, dispose = () => undefined as void;
+    anim.brain = 4;
+    doMove.current = (mv) => {
+      if (mv.posture) setPosture(anim, mv.posture);
+      if (mv.act) triggerAct(anim, mv.act);
+      anim.brain = 14 + Math.random() * 6; // 照你說的做完，先別自己跑去做別的
+    };
 
     const down = (e: PointerEvent) => { dragging = true; lastX = e.clientX; moved = 0; canvas.setPointerCapture(e.pointerId); };
     const move = (e: PointerEvent) => {
@@ -70,7 +88,12 @@ export function MemorialViewer({ url, name, pose = "站著" }: { url: string; na
       yaw += yawVel;
     };
     const up = () => {
-      if (dragging && moved < 6) { triggerAct(anim, actIdx++ % 2 ? "tilt" : "wag"); nextAct = 8; }
+      if (dragging && moved < 6) {
+        // 摸摸牠：睡著了就醒來趴著搖尾巴，平常就歪頭或搖尾巴
+        if (standing && (anim.posture === "side" || anim.posture === "belly")) { setPosture(anim, "down"); triggerAct(anim, "wag"); anim.brain = 10; }
+        else triggerAct(anim, actIdx++ % 2 ? "tilt" : "wag");
+        nextAct = 8;
+      }
       dragging = false;
     };
     canvas.addEventListener("pointerdown", down);
@@ -94,11 +117,13 @@ export function MemorialViewer({ url, name, pose = "站著" }: { url: string; na
         const dt = Math.min(0.05, (now - last) / 1000);
         last = now;
         if (!dragging) { yawVel *= Math.pow(0.04, dt); yaw += yawVel; }
-        nextAct -= dt;
-        if (nextAct <= 0) { triggerAct(anim, ACTS[Math.floor(Math.random() * ACTS.length)]); nextAct = 9 + Math.random() * 7; }
+        // 站著的模型自己找事做；坐著、趴著的照片只會偶爾歪頭
+        if (standing) idleStep(anim, dt, GENTLE);
+        else if ((nextAct -= dt) <= 0) { triggerAct(anim, "tilt"); nextAct = 9 + Math.random() * 7; }
         // 鏡頭在 +Z；身體轉了 yaw 之後，看向鏡頭要轉的角度
         const look = wrap(-Math.PI / 2 - yaw);
         m.update(stepAnim(anim, dt, { speed: 0, look, restLook: m.headYaw, turning: false }));
+        yaw += spinTurn(anim) * dt;
         group.rotation.y = yaw;
         renderer.render(scene, cam);
       };
@@ -120,11 +145,18 @@ export function MemorialViewer({ url, name, pose = "站著" }: { url: string; na
   }, [url, pose]);
 
   return (
-    <div className="memorial-stage">
-      <canvas ref={canvasRef} aria-label={`${name}的 3D 模型，左右拖曳可以轉動，點一下摸摸牠`} role="img" />
-      <p className="memorial-hint">
-        {state === "loading" ? "正在載入…" : state === "error" ? "模型載入失敗，請重新整理再試一次" : "左右拖曳轉動・點一下摸摸牠"}
-      </p>
-    </div>
+    <>
+      <div className="memorial-stage">
+        <canvas ref={canvasRef} aria-label={`${name}的 3D 模型，左右拖曳可以轉動，點一下摸摸牠`} role="img" />
+        <p className="memorial-hint">
+          {state === "loading" ? "正在載入…" : state === "error" ? "模型載入失敗，請重新整理再試一次" : "左右拖曳轉動・點一下摸摸牠"}
+        </p>
+      </div>
+      {standing && state === "ready" && (
+        <div className="memorial-moves" role="group" aria-label={`叫${name}做動作`}>
+          {MOVES.map((mv) => <button key={mv.label} type="button" className="chip" onClick={() => doMove.current(mv)}>{mv.label}</button>)}
+        </div>
+      )}
+    </>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { jumpCurve, newAnim, stepAnim, triggerAct, type PetAct } from "@/lib/petAnim";
+import { idleStep, jumpCurve, newAnim, setPosture, spinTurn, stepAnim, triggerAct, type PetAct, type Posture } from "@/lib/petAnim";
 import { loadPetModel } from "@/lib/petModel";
 import { silhouetteParts, type View } from "@/lib/silhouetteParts";
 import { mergeSamples, REGION_ZH, REGIONS, type Region, type Sample } from "@/lib/furRegions";
@@ -141,12 +141,65 @@ export function Pet3dLab() {
       (window as unknown as { __lab: unknown }).__lab = {
         pose: (over: Partial<Frame>, yaw = 0) => { frozen = true; m.update({ ...restFrame(), ...over }); draw(yaw); },
         play: () => { frozen = false; last = performance.now(); },
+        // 擺一個姿勢，量整隻最低點、最高點（身高為 1；最低點應該剛好在地板 0 附近，負的就是穿進地板）
+        bounds: (over: Partial<Frame>) => {
+          m.update({ ...restFrame(), ...over });
+          scene.updateMatrixWorld(true);
+          const mesh = m.mesh as THREE.SkinnedMesh, g = mesh.geometry, pos = g.getAttribute("position"), si = g.getAttribute("skinIndex"), sw = g.getAttribute("skinWeight"), v = new THREE.Vector3();
+          // 每個點歸到權重最大的骨頭那一區：身體、頭頸、尾巴、前腳、後腳
+          const part = (b: number) => (b <= 2 ? "body" : b <= 4 ? "head" : b <= 7 ? "tail" : b <= 13 ? "front" : "hind");
+          const lo: Record<string, number> = {}, ys: Record<string, number[]> = {};
+          let top = -Infinity;
+          for (let i = 0; i < pos.count; i += 2) {
+            v.fromBufferAttribute(pos, i); mesh.applyBoneTransform(i, v);
+            let best = 0, bw = -1;
+            for (let j = 0; j < 4; j++) { const w = sw.getComponent(i, j); if (w > bw) { bw = w; best = si.getComponent(i, j); } }
+            (ys[part(best)] ??= []).push(v.y);
+            top = Math.max(top, v.y);
+          }
+          // 每一區取第 1 低的百分位（毛的尖端不算）
+          for (const k in ys) { const a = ys[k].sort((x, y) => x - y); lo[k] = +a[Math.floor(a.length * 0.01)].toFixed(3); }
+          return { ...lo, top: +top.toFixed(2) };
+        },
+        // 擺一個姿勢、從某個角度截一張（e2e/pose_grid.py 用）
+        snap: (over: Partial<Frame>, yaw = 0) => { frozen = true; m.update({ ...restFrame(), ...over }); draw(yaw); return el.toDataURL("image/jpeg", 0.85); },
         jumpAt: (t: number, yaw = 0) => { frozen = true; const j = jumpCurve(t); m.update({ ...restFrame(), lift: j.lift, crouch: j.crouch, rock: j.rock, tuck: j.tuck }); draw(yaw); },
         view: (z: number, y: number, lookY: number) => { cam.position.set(0, y, z); cam.lookAt(0, lookY, 0); },
         // 任意位置看任意一點，例如近看臉：__lab.look([0.9, 0.85, 0.9], [0.5, 0.75, 0], 20)
         look: (from: number[], at: number[], fov = 35) => { cam.position.fromArray(from); cam.lookAt(new THREE.Vector3().fromArray(at)); cam.fov = fov; cam.updateProjectionMatrix(); },
         bones: (on: boolean) => { helper.visible = on; },
         model: m,
+        // 用固定的時間步長跑一段動作，每隔 every 秒截一張圖（看動作順不順、腳有沒有滑）。
+        // script：在第幾秒改速度或觸發動作，例如 [{ t: 0, speed: 0.75 }, { t: 2, act: "sit" }]
+        sim: (o: { script: { t: number; act?: PetAct; speed?: number; posture?: Posture; then?: Posture }[]; seconds: number; every?: number; yaw?: number; look?: number | null; seed?: number; idle?: boolean }) => {
+          frozen = true;
+          const rnd = Math.random;
+          let seed = o.seed ?? 7;
+          Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+          const a = newAnim();
+          const shots: string[] = [];
+          const dt = 1 / 60, every = Math.max(1, Math.round((o.every ?? 0.25) / dt));
+          const script = [...o.script].sort((x, y) => x.t - y.t);
+          const yaw = o.yaw ?? 0;
+          let speed = 0, k = 0, turn = 0; // turn：轉圈時整隻轉了多少
+          const lookAt = () => o.look ?? Math.atan2(Math.sin(-Math.PI / 2 - yaw - turn), Math.cos(-Math.PI / 2 - yaw - turn));
+          try {
+            for (let i = 0; i <= Math.round(o.seconds / dt); i++) {
+              while (k < script.length && script[k].t <= i * dt + 1e-9) {
+                const ev = script[k++];
+                if (ev.speed !== undefined) speed = ev.speed;
+                if (ev.posture) setPosture(a, ev.posture); if (ev.act) triggerAct(a, ev.act); if (ev.then) a.then = ev.then;
+              }
+              if (o.idle && !speed) idleStep(a, dt);
+              const f = stepAnim(a, dt, { speed, look: lookAt(), restLook: s.headYaw });
+              turn += spinTurn(a) * dt;
+              if (i % every === 0) { m.update(f); draw(yaw + turn); shots.push(el.toDataURL("image/jpeg", 0.82)); }
+            }
+          } finally {
+            Math.random = rnd;
+          }
+          return shots;
+        },
         // 用顏色顯示每個點主要跟著哪根骨頭
         colors: (on: boolean, yaw = 0) => {
           const g = m.mesh.geometry;

@@ -1,7 +1,7 @@
 "use client";
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { analyzeRig, copyNearestSkin, normalizeRig, type RigInfo } from "@/lib/petRig";
+import { analyzeRig, bindPart, normalizeRig, type RigInfo } from "@/lib/petRig";
 import { normalizeRest, restRig } from "@/lib/petRest";
 import type { Pose } from "@/lib/types";
 import { BONES, PARENT, buildSkeleton, newSolved, solvePose, type Frame, type Skel } from "@/lib/petSkeleton";
@@ -37,6 +37,13 @@ function positionsOf(geo: THREE.BufferGeometry) {
 
 type Part = { geo: THREE.BufferGeometry; arr: Float32Array; old: THREE.MeshStandardMaterial };
 
+/** 最高點和最低點差多少 */
+function heightOf(arr: Float32Array) {
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 1; i < arr.length; i += 3) { lo = Math.min(lo, arr[i]); hi = Math.max(hi, arr[i]); }
+  return hi - lo;
+}
+
 /** 模型分成好幾塊時（身體、眼睛、鬍鬚），點最多的那塊當身體，其他是零件。都轉成世界座標。 */
 function partsOf(root: THREE.Object3D): { body: Part; extras: Part[] } {
   const parts: Part[] = [];
@@ -50,6 +57,13 @@ function partsOf(root: THREE.Object3D): { body: Part; extras: Part[] } {
   if (!parts.length) throw new Error("模型裡沒有網格");
   parts.sort((a, b) => b.arr.length - a.arr.length);
   return { body: parts[0], extras: parts.slice(1) };
+}
+
+/** 零件照抄身體的蒙皮（見 bindPart）；沒碰到身體的那幾塊拿掉不畫。h：身體的高度。 */
+function skinPart(p: Part, body: Float32Array, idx: ArrayLike<number>, w: ArrayLike<number>, h: number) {
+  const sk = bindPart(body, idx, w, p.arr, p.geo.index ? (p.geo.index.array as ArrayLike<number>) : null, 0.08 * h, 0.35 * h);
+  if (sk.index) p.geo.setIndex(new THREE.BufferAttribute(sk.index, 1));
+  return sk;
 }
 
 /** 照片模型的貼圖本身已經有光影；不再另外打光，顏色才會跟原本一樣。透明度設定照抄（鬍鬚常是半透明貼圖）。 */
@@ -93,7 +107,7 @@ export async function loadPetModel(url: string, pose: Pose = "站著"): Promise<
   const parts = extras.map((p) => {
     p.geo.setAttribute("position", new THREE.BufferAttribute(p.arr, 3));
     p.geo.deleteAttribute("normal");
-    const sk = copyNearestSkin(arr, skel.skinIndex, skel.skinWeight, p.arr);
+    const sk = skinPart(p, arr, skel.skinIndex, skel.skinWeight, 1);
     p.geo.setAttribute("skinIndex", new THREE.BufferAttribute(sk.skinIndex, 4));
     p.geo.setAttribute("skinWeight", new THREE.BufferAttribute(sk.skinWeight, 4));
     const pm = new THREE.SkinnedMesh(p.geo, basicMat(p.old));
@@ -153,7 +167,7 @@ function restModel(body: Part, extras: Part[], pose: Pose): PetModel {
   mesh.add(trunk);
   mesh.bind(skeleton);
   const parts = extras.map((p) => {
-    const sk = copyNearestSkin(body.arr, idx, w, p.arr);
+    const sk = skinPart(p, body.arr, idx, w, heightOf(body.arr));
     const m = make(p, sk.skinIndex, sk.skinWeight);
     m.bind(skeleton, mesh.bindMatrix);
     mesh.add(m);
