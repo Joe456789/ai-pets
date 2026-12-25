@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { completeCareAction, deleteCareAction } from "@/app/actions";
 import { ActionButton } from "@/components/ActionButton";
+import { CalendarLink } from "@/components/CalendarLink";
 import { CareForm } from "@/components/CareForm";
 import { DemoBanner, SignInCard } from "@/components/Gate";
 import { Badge, Notice, PageHead } from "@/components/ui";
 import { currentUid } from "@/lib/auth";
 import { careSuggestions, dueLabel } from "@/lib/care";
-import { isDemo, listCare, listPets } from "@/lib/repo";
+import { listCaring } from "@/lib/family";
+import { getOwner, isDemo, listCare, listPets } from "@/lib/repo";
 import { taipeiDate } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +19,7 @@ export default async function CarePage() {
   const uid = await currentUid();
   const head = <PageHead title="照顧日曆" sub="驅蟲、疫苗、健康檢查這些定期要做的事，到期前一天用 LINE 提醒你。做完按「完成了」，自動算下一次。" />;
   if (!uid) return <>{head}<SignInCard what="設定照顧提醒" /></>;
-  const [items, pets] = await Promise.all([listCare(uid), listPets(uid)]);
+  const [items, pets, owner, caring] = await Promise.all([listCare(uid), listPets(uid), getOwner(uid), listCaring(uid)]);
   const today = taipeiDate();
   const alive = pets.filter((p) => p.status === "在世");
   const readOnly = isDemo(uid);
@@ -62,6 +64,13 @@ export default async function CarePage() {
             })}
           />
         </div>
+      )}
+      {(alive.length > 0 || caring.length > 0) && (
+        <section className="card stack" style={{ marginTop: 16 }}>
+          <h2>加到手機行事曆</h2>
+          <p className="small">驅蟲、疫苗、健康檢查和回診的日子會出現在手機的行事曆，前一天早上 9 點提醒。按了「完成了」，下一次的日期也會自己更新。{caring.length > 0 && "一起照顧的毛孩也會放進去。"}</p>
+          <CalendarLink initial={owner?.calToken ?? null} canReset={!readOnly} />
+        </section>
       )}
       <div style={{ marginTop: 16 }}><Notice /></div>
     </>

@@ -32,6 +32,13 @@ export default async function Records({ params }: { params: Promise<{ id: string
 
       {!isDemo(uid) && pet.status === "在世" && <RecordUpload petId={pet.id} petName={pet.name} />}
 
+      {pet.status === "在世" && (
+        <section className="card row between" style={{ gap: 10, flexWrap: "wrap" }}>
+          <span className="small grow">換醫院、看新醫生時，把基本資料、最近看診、用藥和預防保健整理成一頁給醫生看。</span>
+          <Link className="btn small" href={`/pets/${pet.id}/visit`}>看診摘要</Link>
+        </section>
+      )}
+
       <section className="card">
         <h2>醫療預備金</h2>
         {pet.status === "已離開" ? (

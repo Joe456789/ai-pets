@@ -16,6 +16,8 @@ export type OwnerDoc = {
   lessonPushed?: string[];
   /** 最近一次主動推課的日期（2026-11-20），兩次之間至少隔 7 天。 */
   lessonPushedAt?: string;
+  /** 手機行事曆的私人訂閱網址用的 token（lib/calendar.ts）；重新產生時換掉。 */
+  calToken?: string;
 };
 
 /* 照顧日曆：驅蟲、疫苗、健康檢查這類定期要做的事。放在 care/{id}，排程才能跨飼主找到明天要提醒的。 */

@@ -16,6 +16,7 @@ import { prepareFromAssess, prepareQuery, ruleReport } from "@/lib/assessAdvice"
 import { tributeTemplate } from "@/lib/tribute";
 import { deleteOwner } from "@/lib/account";
 import { acceptInvite, createInvite, FAMILY_MAX, isFamily, listFamily, removeFamily } from "@/lib/family";
+import { calTokenFor, resetCalToken } from "@/lib/calendar";
 import { liffUrl } from "@/lib/line/messages";
 import { INTERESTS, type Interest } from "@/lib/plans";
 import { buildPrepare, cleanDone } from "@/lib/prepare";
@@ -739,6 +740,27 @@ export async function removeFamilyAction(id: string): Promise<Result> {
     revalidatePath("/me");
     revalidatePath("/family");
     return { ok: true, data: undefined };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/* 照顧日曆加到手機行事曆：產生（或拿回）私人的訂閱網址。示範帳號也可以，訂閱到的只是示範資料。 */
+export async function calendarLinkAction(): Promise<Result<string>> {
+  try {
+    const uid = await currentUid();
+    if (!uid) throw new NotSignedIn("請先用 LINE 登入");
+    return { ok: true, data: await calTokenFor(uid) };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** 網址不小心傳給別人時重新產生，舊的馬上失效。 */
+export async function resetCalendarLinkAction(): Promise<Result<string>> {
+  try {
+    const uid = await requireWriter();
+    return { ok: true, data: await resetCalToken(uid) };
   } catch (e) {
     return fail(e);
   }

@@ -1,6 +1,7 @@
 // 飼主的帳號資料：下載一份自己的全部資料、刪除帳號（全部資料和照片一起刪）。
 // 個資法第 3 條：當事人可以查詢、請求製給複製本、請求刪除。
 import { getDb } from "@/lib/db";
+import { deleteCalTokensOf } from "@/lib/calendar";
 import { deleteFamilyOf, listCaring, listFamily } from "@/lib/family";
 import * as repo from "@/lib/repo";
 import { monthKey, nowIso } from "@/lib/time";
@@ -61,6 +62,7 @@ export async function deleteOwner(uid: string): Promise<string[]> {
   for (const w of await db().list<WaitlistDoc>("waitlist", [["uid", uid]])) await db().delete(`waitlist/${w.id}`);
   for (const o of await db().list<{ id: string }>("outbox", [["to", uid]])) await db().delete(`outbox/${o.id}`);
   await deleteFamilyOf(uid);
+  await deleteCalTokensOf(uid);
   for (const m of recentMonths(24)) await db().delete(`usage/${uid}__${m}`);
   await db().delete(p);
   return [...new Set(files.filter(Boolean))];

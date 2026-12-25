@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { completeCareAction, removeFamilyAction } from "@/app/actions";
 import { ActionButton } from "@/components/ActionButton";
@@ -81,6 +82,7 @@ export default async function FamilyView({ params }: { params: Promise<{ id: str
                   </div>
                 ))}
               </div>
+              <div><Link className="btn small" href={`/pets/${p.id}/visit?f=${f.id}`}>看診摘要（帶牠看醫生時給醫生看）</Link></div>
             </section>
           );
         })}

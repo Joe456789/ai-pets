@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { AiUnavailableError } from "@/lib/ai/gemini";
 import { extractRecord } from "@/lib/ai/tasks";
-import { isFamily, listFamily } from "@/lib/family";
+import { isFamily, listCaring, listFamily } from "@/lib/family";
 import { HEALTH_NOTICE } from "@/lib/constants";
 import { daysBetween } from "@/lib/care";
 import { lessonById, nextLesson, quizOf, timelyLesson } from "@/lib/lessons";
@@ -247,8 +247,20 @@ async function onText(ctx: Ctx, t: string) {
   if (/承諾/.test(t)) { await ctx.reply(msg.linkCard("飼養承諾書", "寫下照顧一輩子的承諾，也先說好你臨時不能照顧時，誰能接手。", "打開承諾書", "/promise")); return; }
   if (/準備清單|要準備什麼|養前準備/.test(t)) { await ctx.reply(msg.linkCard("養前準備清單", "接回家前、第一週、第一個月要做的事，和大概要準備多少錢。", "打開準備清單", "/prepare")); return; }
   if (/^(方案|收費|付費方案)$/.test(t)) { await ctx.reply(msg.linkCard("方案", "照顧毛孩一輩子的功能永遠免費；家庭方案和 3D 紀念開放時會通知你。", "看方案", "/plans")); return; }
+  if (/看診摘要|給醫生看/.test(t)) { await replyVisit(ctx); return; }
   if (CHANGE_RE.test(t)) { await ctx.reply(msg.changeCard()); return; }
   await ctx.reply(msg.text("可以從下方選單開始：飼養前評估、我的毛孩、拍醫療單據、照顧日曆、飼主小學堂、紀念與告別。", [{ label: "使用說明", data: "a=help" }, { label: "來一課", data: "a=lesson" }]));
+}
+
+/** 看診摘要：自己的毛孩和一起照顧的毛孩，每隻一張卡（最多 5 張，LINE 一次最多回 5 則）。 */
+async function replyVisit(ctx: Ctx) {
+  const alive = async (uid: string) => (await repo.listPets(uid)).filter((p) => p.status === "在世");
+  const all = (await alive(ctx.uid)).map((p) => ({ name: p.name, path: `/pets/${p.id}/visit` }));
+  for (const f of await listCaring(ctx.uid)) {
+    for (const p of await alive(f.ownerUid)) all.push({ name: p.name, path: `/pets/${p.id}/visit?f=${f.id}` });
+  }
+  if (!all.length) { await ctx.reply(msg.text("先在「我的毛孩」新增毛孩。看完診拍下單據，就能把紀錄整理成一頁給醫生看。")); return; }
+  await ctx.reply(...all.slice(0, 5).map((p) => msg.linkCard(`${p.name}的看診摘要`, "基本資料、最近看診、最近開的藥和預防保健整理成一頁。換醫院、看新醫生，或家人帶牠去看診時給醫生看。", "打開看診摘要", p.path)));
 }
 
 // 只推給真的 LINE 使用者（ID 是 U 開頭），示範和本機測試帳號不推。

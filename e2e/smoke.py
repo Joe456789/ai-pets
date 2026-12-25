@@ -21,7 +21,7 @@ SAFARI_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/
 PAGES = {
     "guest": ["/", "/assess", "/assess/basis", "/learn", "/learn/before-promise", "/me", "/memorial", "/care", "/change", "/pets/new",
               "/promise", "/prepare", "/plans", "/privacy", "/terms", "/family", "/join/not-a-real-token-123"],
-    "demo": ["/me", "/assess/demo-assess-1", "/change/demo-change-1", "/care", "/learn", "/pets/demo-mochi/records", "/memorial",
+    "demo": ["/me", "/assess/demo-assess-1", "/change/demo-change-1", "/care", "/learn", "/pets/demo-mochi/records", "/pets/demo-mochi/visit", "/memorial",
              "/memorial/demo-memorial-afu", "/memorial/demo-memorial-afu/ar", "/memorial/new", "/promise", "/promise/demo-promise-mochi",
              "/prepare", "/family", "/plans", "/ops"],
     "owner": ["/me", "/pets/new", "/care", "/change", "/memorial", "/memorial/new", "/learn", "/promise", "/prepare", "/plans",
