@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { Storage } from "@google-cloud/storage";
 import sharp from "sharp";
+import { dataDir, offline } from "@/lib/offline";
 
 // 飼主的照片、醫療單據和 3D 模型都是私人檔案，存在 Cloud Storage（未設定 GCS_BUCKET 時存在本機 .data）。
 // 網址是 /files/<範圍>/<檔名>，只有本人登入、或帶著伺服器簽發的簽章才能讀取（見 app/files 路由）。
@@ -16,9 +17,11 @@ export const scopeOf = (uid: string) => `o-${createHash("sha256").update(`owner:
 export const mediaType = (file: string) => TYPES[file.split(".").pop() as Ext] ?? "application/octet-stream";
 export const validFile = (scope: string, file: string) => SCOPE_RE.test(scope) && FILE_RE.test(file);
 
-const localPath = (scope: string, file: string) => join(/*turbopackIgnore: true*/ process.cwd(), ".data", "files", scope, file);
+const localPath = (scope: string, file: string) => join(/*turbopackIgnore: true*/ process.cwd(), dataDir(), "files", scope, file);
 const objectName = (scope: string, file: string) => `files/${scope}/${file}`;
 const bucket = () => new Storage().bucket(process.env.GCS_BUCKET as string);
+/** 有設定 GCS_BUCKET 才用 Cloud Storage；離線模式一律存本機。 */
+const useGcs = () => Boolean(process.env.GCS_BUCKET) && !offline();
 
 function secret() {
   const s = process.env.SESSION_SECRET;
@@ -45,7 +48,7 @@ export function parseFileUrl(url: string) {
 }
 
 async function writeObject(scope: string, file: string, data: Buffer) {
-  if (process.env.GCS_BUCKET) {
+  if (useGcs()) {
     await bucket().file(objectName(scope, file)).save(data, { contentType: mediaType(file), resumable: false });
   } else {
     const p = localPath(scope, file);
@@ -72,7 +75,7 @@ export async function saveGlb(uid: string, data: Buffer) {
 
 export async function readFile(scope: string, file: string): Promise<Buffer | null> {
   if (!validFile(scope, file)) return null;
-  if (process.env.GCS_BUCKET) {
+  if (useGcs()) {
     const f = bucket().file(objectName(scope, file));
     const [exists] = await f.exists();
     if (!exists) return null;
@@ -91,6 +94,6 @@ export async function readFileByUrl(url: string) {
 export async function deleteFileByUrl(url: string) {
   const f = parseFileUrl(url);
   if (!f) return;
-  if (process.env.GCS_BUCKET) await bucket().file(objectName(f.scope, f.file)).delete({ ignoreNotFound: true });
+  if (useGcs()) await bucket().file(objectName(f.scope, f.file)).delete({ ignoreNotFound: true });
   else rmSync(/*turbopackIgnore: true*/ localPath(f.scope, f.file), { force: true });
 }

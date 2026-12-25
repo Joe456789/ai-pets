@@ -10,7 +10,8 @@
     "render:richmenu": "node scripts/render-rich-menus.mjs",
     "setup:line": "tsx --env-file=.env.local scripts/setup-line.ts",
     "demo:seed": "tsx --env-file=.env.local scripts/demo-seed.ts",
-    "dev:local": "set LL_LOCAL_DATA=1&& next dev -p 3100"
+    "dev:local": "set LL_LOCAL_DATA=1&& next dev -p 3100",
+    "dev:offline": "set LL_OFFLINE=1&& set LL_DATA_DIR=.data-offline&& next dev -p 3100"
   },
   "dependencies": {
     "@google-cloud/firestore": "^9.4.0",

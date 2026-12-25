@@ -1,5 +1,6 @@
 import { fileDb } from "./file";
 import { firestoreDb } from "./firestore";
+import { offline } from "@/lib/offline";
 
 export type Where = [field: string, value: unknown];
 
@@ -24,7 +25,7 @@ let cached: Db | null = null;
 
 /** 本機測試設定 LL_LOCAL_DATA=1 時，即使 .env.local 有雲端專案，也改用本機檔案資料庫，避免動到正式資料。 */
 export function usingFirestore() {
-  return Boolean(process.env.GOOGLE_CLOUD_PROJECT) && !process.env.LL_LOCAL_DATA;
+  return Boolean(process.env.GOOGLE_CLOUD_PROJECT) && !process.env.LL_LOCAL_DATA && !offline();
 }
 
 export function getDb(): Db {
@@ -33,7 +34,7 @@ export function getDb(): Db {
     cached = firestoreDb(process.env.GOOGLE_CLOUD_PROJECT as string);
     return cached;
   }
-  if (process.env.NODE_ENV === "production" && process.env.NEXT_PHASE !== "phase-production-build" && !process.env.LL_ALLOW_FILE_DB) {
+  if (process.env.NODE_ENV === "production" && process.env.NEXT_PHASE !== "phase-production-build" && !process.env.LL_ALLOW_FILE_DB && !offline()) {
     throw new Error("正式環境必須設定 GOOGLE_CLOUD_PROJECT，本機檔案資料庫在雲端重啟後會消失。");
   }
   cached = fileDb();

@@ -6,6 +6,16 @@ const toneOf: Record<string, string> = {
   在世: "good", 已離開: "muted", 完成: "good", 排隊中: "warn", 製作中: "warn", 失敗: "bad",
 };
 
+/** 離線模式時 3D 製作暫停的說明（3D 要 AI 畫四個角度、再交給 3D 工作站算）。 */
+export function Paused3D() {
+  return (
+    <p className="card empty">
+      3D 重建要先用 AI 畫出四個角度，再交給 3D 工作站計算，離線模式先暫停。
+      已經做好的 3D 可以照常轉著看、用 AR 放在身邊；回憶和紀念文也可以照常寫。
+    </p>
+  );
+}
+
 export function Badge({ children, tone }: { children: string; tone?: string }) {
   return <span className={`badge ${tone ?? toneOf[children] ?? "muted"}`}>{children}</span>;
 }

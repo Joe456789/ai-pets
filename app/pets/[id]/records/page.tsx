@@ -77,8 +77,8 @@ export default async function Records({ params }: { params: Promise<{ id: string
             )}
             <div className="row between" style={{ marginTop: 10 }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <a href={r.photo} target="_blank" rel="noreferrer"><img className="thumb" src={r.photo} alt="單據照片" /></a>
-              {!isDemo(uid) && <ActionButton small label="刪除" confirm="確定刪除這筆紀錄和單據照片？" run={deleteRecordAction.bind(null, r.id)} />}
+              {r.photo ? <a href={r.photo} target="_blank" rel="noreferrer"><img className="thumb" src={r.photo} alt="單據照片" /></a> : <span className="tiny">自己填的紀錄</span>}
+              {!isDemo(uid) && <ActionButton small label="刪除" confirm={r.photo ? "確定刪除這筆紀錄和單據照片？" : "確定刪除這筆紀錄？"} run={deleteRecordAction.bind(null, r.id)} />}
             </div>
           </article>
         ))}

@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { AiUnavailableError } from "@/lib/ai/gemini";
 import { extractRecord } from "@/lib/ai/tasks";
+import { isFamily, listFamily } from "@/lib/family";
 import { HEALTH_NOTICE } from "@/lib/constants";
 import { daysBetween } from "@/lib/care";
 import { lessonById, nextLesson, quizOf, timelyLesson } from "@/lib/lessons";
@@ -10,7 +11,7 @@ import { deleteFileByUrl, readFileByUrl, savePhoto } from "@/lib/media";
 import { cleanDraft } from "@/lib/records";
 import * as repo from "@/lib/repo";
 import { monthKey, taipeiDate } from "@/lib/time";
-import type { LineCreds, OwnerDoc, OwnerState } from "@/lib/types";
+import type { FamilyDoc, LineCreds, OwnerDoc, OwnerState } from "@/lib/types";
 
 export type LineEvent = {
   type: string;
@@ -35,7 +36,7 @@ const newToken = () => randomBytes(4).toString("hex");
 const HEALTH_RE = /吐|嘔|拉肚子|腹瀉|(?<!混)血|抽搐|癲癇|昏|呼吸|喘|不吃|沒吃|沒精神|發燒|受傷|骨折|腫|中毒|誤食|生病|餵藥|用藥|吃藥/;
 const URGENT_RE = /抽搐|癲癇|昏倒|昏迷|呼吸困難|大量出血|中毒|車禍|快死|沒呼吸/;
 // 聽到想放棄時，先接住，給具體的下一步，不責備。
-const GIVE_UP_RE = /棄養|養不下去|不想養|不能養|沒辦法.{0,4}養|無法.{0,4}養|送走|送人|丟掉|退養/;
+const GIVE_UP_RE = /棄養|養不下去|不想養|不能養|沒辦法.{0,4}養|無法.{0,4}養|送走|送人|丟掉|退養|想放棄|要放棄|放棄(牠|他|她|飼養)/;
 // 健康字眼（HEALTH_RE）優先處理，所以這裡的「生病」「住院」只會在沒有其他症狀描述時接到。
 const CHANGE_RE = /搬家|懷孕|生小孩|生寶寶|新生兒|出國|留學|外派|換工作|輪班|加班|結婚|同居|過敏|住院|失業|沒錢|經濟|生活變動/;
 
@@ -147,7 +148,8 @@ async function postback(ctx: Ctx, action: string, p: URLSearchParams) {
     }
     case "care_done": {
       const c = await repo.getCare(p.get("c") ?? "");
-      if (!c || c.uid !== ctx.uid) { await ctx.reply(msg.text("找不到這個照顧項目，可能已經刪掉了。")); return; }
+      // 飼主本人或一起照顧的家人都可以按
+      if (!c || (c.uid !== ctx.uid && !(await isFamily(c.uid, ctx.uid)))) { await ctx.reply(msg.text("找不到這個照顧項目，可能已經刪掉了。")); return; }
       // 同一張提醒卡按第二次，不要再往後推一次。
       if (c.lastDone === taipeiDate()) { await ctx.reply(msg.careDoneText(c)); return; }
       const next = await repo.completeCare(c.id);
@@ -197,7 +199,20 @@ async function onImage(ctx: Ctx, messageId: string) {
   const { buffer } = await ctx.line.getContent(messageId);
   const photo = await savePhoto(ctx.uid, buffer);
   const data = await readFileByUrl(photo);
-  const raw = await extractRecord(ctx.uid, { inlineData: { mimeType: "image/jpeg", data: (data ?? buffer).toString("base64") } });
+  let raw: Awaited<ReturnType<typeof extractRecord>>;
+  try {
+    raw = await extractRecord(ctx.uid, { inlineData: { mimeType: "image/jpeg", data: (data ?? buffer).toString("base64") } });
+  } catch (e) {
+    await deleteFileByUrl(photo).catch(() => undefined);
+    if (!(e instanceof AiUnavailableError)) throw e;
+    // AI 暫停或用量用完：不留照片，請他到網頁自己填（網頁也可以上傳照片）
+    await ctx.setState({ mode: "none" });
+    await ctx.reply(
+      msg.text(`${e.message}，沒辦法自動整理單據。`),
+      msg.linkCard("自己填一筆紀錄", `到網頁照著單據填日期、項目和金額，一樣會存進${pet.name}的醫療紀錄。`, "打開網頁自己填", `/pets/${pet.id}/records`),
+    );
+    return;
+  }
   if (!raw.isMedicalDoc) {
     await deleteFileByUrl(photo).catch(() => undefined);
     await ctx.reply(msg.text("這張看起來不是動物醫院的單據。請再拍一次診斷證明、收據或藥袋。", [{ label: "取消", data: "a=cancel" }]));
@@ -228,6 +243,10 @@ async function onText(ctx: Ctx, t: string) {
     await ctx.reply(msg.text(`健康狀況我沒辦法判斷，也不建議自行用藥。如果情況持續或變嚴重，請盡快帶牠看獸醫。\n\n看完診可以按「拍醫療單據」，把單據存起來，下次回診就有完整紀錄。\n\n${HEALTH_NOTICE}`));
     return;
   }
+  // 新功能的關鍵字放在緊急、想放棄、健康之後：那些回應比較重要
+  if (/承諾/.test(t)) { await ctx.reply(msg.linkCard("飼養承諾書", "寫下照顧一輩子的承諾，也先說好你臨時不能照顧時，誰能接手。", "打開承諾書", "/promise")); return; }
+  if (/準備清單|要準備什麼|養前準備/.test(t)) { await ctx.reply(msg.linkCard("養前準備清單", "接回家前、第一週、第一個月要做的事，和大概要準備多少錢。", "打開準備清單", "/prepare")); return; }
+  if (/^(方案|收費|付費方案)$/.test(t)) { await ctx.reply(msg.linkCard("方案", "照顧毛孩一輩子的功能永遠免費；家庭方案和 3D 紀念開放時會通知你。", "看方案", "/plans")); return; }
   if (CHANGE_RE.test(t)) { await ctx.reply(msg.changeCard()); return; }
   await ctx.reply(msg.text("可以從下方選單開始：飼養前評估、我的毛孩、拍醫療單據、照顧日曆、飼主小學堂、紀念與告別。", [{ label: "使用說明", data: "a=help" }, { label: "來一課", data: "a=lesson" }]));
 }
@@ -249,7 +268,10 @@ export async function sendReminders(today = taipeiDate()) {
       n++;
     } catch (e) {
       console.error("提醒推播失敗", (e as Error).message);
+      continue;
     }
+    // 回診提醒也傳給一起照顧的家人（生活變動、承諾回顧是飼主自己的事，不傳）
+    if (!r.kind) n += await pushFamily(line, r.uid, (f) => msg.familyVisitCard(r, f));
   }
   for (const c of await repo.dueCare(today)) {
     if (!pushable(c.uid)) continue;
@@ -259,6 +281,23 @@ export async function sendReminders(today = taipeiDate()) {
       n++;
     } catch (e) {
       console.error("照顧提醒推播失敗", (e as Error).message);
+      continue;
+    }
+    n += await pushFamily(line, c.uid, (f) => msg.careReminderCard(c, today, f));
+  }
+  return n;
+}
+
+/** 推給這位飼主的家人（家庭共同照顧），回傳送出的數量。一個人失敗不影響其他人。 */
+async function pushFamily(line: LineClient, ownerUid: string, make: (f: FamilyDoc) => LineMessage) {
+  let n = 0;
+  for (const f of await listFamily(ownerUid)) {
+    if (!pushable(f.memberUid)) continue;
+    try {
+      await line.push(f.memberUid, [make(f)]);
+      n++;
+    } catch (e) {
+      console.error("家人提醒推播失敗", (e as Error).message);
     }
   }
   return n;

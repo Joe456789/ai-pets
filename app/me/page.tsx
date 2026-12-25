@@ -3,18 +3,23 @@ import { ActionButton } from "@/components/ActionButton";
 import { DemoBanner, SignInCard } from "@/components/Gate";
 import { Badge, PageHead, PetAvatar } from "@/components/ui";
 import { logoutAction } from "@/app/actions";
+import { DeleteAccount } from "@/components/DeleteAccount";
+import { canSeeOps } from "@/lib/metrics";
+import { listCaring, listFamily } from "@/lib/family";
 import { currentUid } from "@/lib/auth";
 import { ageYears } from "@/lib/records";
 import { dueLabel } from "@/lib/care";
-import { getOwner, isDemo, listAssessments, listCare, listChanges, listMemorials, listPets, listRecords } from "@/lib/repo";
+import { getOwner, getPrepare, isDemo, listAssessments, listCare, listChanges, listMemorials, listPets, listPromises, listRecords } from "@/lib/repo";
 import { fmtDate, taipeiDate } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
-export default async function MePage() {
+export default async function MePage({ searchParams }: { searchParams: Promise<{ deleted?: string }> }) {
   const uid = await currentUid();
-  if (!uid) return <SignInCard what="管理你的毛孩和紀錄" />;
-  const [owner, pets, assessments, memorials, care, changes] = await Promise.all([getOwner(uid), listPets(uid), listAssessments(uid), listMemorials(uid), listCare(uid), listChanges(uid)]);
+  // 剛刪除帳號：在 LINE 裡會自動用 LINE 重新登入成一個全新的帳號，所以兩種情況都顯示
+  const deleted = (await searchParams).deleted === "1" && <p className="ok-box" style={{ marginBottom: 14 }}>你的帳號和所有資料都已經刪除。謝謝你曾經用「從此有你」照顧牠。</p>;
+  if (!uid) return <>{deleted}<SignInCard what="管理你的毛孩和紀錄" /></>;
+  const [owner, pets, assessments, memorials, care, changes, promises, prepare, family, caring] = await Promise.all([getOwner(uid), listPets(uid), listAssessments(uid), listMemorials(uid), listCare(uid), listChanges(uid), listPromises(uid), getPrepare(uid), listFamily(uid), listCaring(uid)]);
   const hasAlive = pets.some((p) => p.status === "在世");
   const memorialOf = new Map(memorials.filter((m) => !m.keepsake).map((m) => [m.petId, m]));
   const keepOf = new Map(memorials.filter((m) => m.keepsake).map((m) => [m.petId, m]));
@@ -23,6 +28,7 @@ export default async function MePage() {
   const nextVisit = (id: string) => (recordsOf.get(id) ?? []).map((r) => r.followUp).filter((d) => d && d >= today).sort()[0];
   return (
     <>
+      {deleted}
       <DemoBanner uid={uid} />
       <PageHead title={`${owner?.displayName ?? "你"}的毛孩`} action={!isDemo(uid) ? <Link className="btn small primary" href="/pets/new">新增毛孩</Link> : undefined} />
 
@@ -45,8 +51,32 @@ export default async function MePage() {
         </section>
       )}
 
+      {caring.length > 0 && (
+        <section className="card stack" style={{ marginBottom: 16 }}>
+          <h2 style={{ margin: 0 }}>我在幫忙照顧</h2>
+          <div className="list">
+            {caring.map((f) => (
+              <Link className="item" key={f.id} href={`/family/${f.id}`}>
+                <div className="grow"><b>{f.ownerName || "家人"}的毛孩</b><br /><span className="small muted">照顧日曆、回診日和醫療紀錄</span></div>
+                <span aria-hidden>›</span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
       <section className="list">
-        {pets.length === 0 && <div className="card empty">還沒有毛孩。<br />還在考慮的話，可以先做<Link href="/assess">飼養前評估</Link>。</div>}
+        {pets.length === 0 && (
+          <div className="card stack">
+            <b>還沒有毛孩</b>
+            <p className="small muted">已經在養了，就<Link href="/pets/new">新增毛孩</Link>，設好驅蟲、疫苗和回診提醒。還在考慮的話，照這三步走：</p>
+            <ol className="points small">
+              <li><Link href="/assess">飼養前評估</Link>：三分鐘看看時間、經濟、住處準備好了沒</li>
+              <li><Link href="/prepare">養前準備清單</Link>：接回家前要準備什麼、大概要多少錢</li>
+              <li><Link href="/promise">飼養承諾書</Link>：寫下照顧一輩子的承諾，先說好緊急時誰能接手</li>
+            </ol>
+          </div>
+        )}
         {pets.map((p) => {
           const age = ageYears(p, p.status === "已離開" && p.passedAt ? new Date(p.passedAt) : undefined);
           const m = memorialOf.get(p.id);
@@ -107,7 +137,44 @@ export default async function MePage() {
         </div>
       </section>
 
-      <div style={{ marginTop: 18 }}><ActionButton small label="登出" run={logoutAction} /></div>
+      <section className="card" style={{ marginTop: 18 }}>
+        <h2>承諾與準備</h2>
+        <div className="list">
+          <Link className="item" href="/promise">
+            <div className="grow"><b>飼養承諾書</b><br /><span className="small muted">{promises.length ? `已經簽了 ${promises.length} 份，每年承諾日會提醒你回顧` : "寫下照顧一輩子的承諾，也先說好緊急時誰能接手"}</span></div>
+            <span aria-hidden>›</span>
+          </Link>
+          <Link className="item" href="/family">
+            <div className="grow"><b>家人共同照顧</b><br /><span className="small muted">{family.length ? `${family.length} 位家人一起照顧，也會一起收到提醒` : "邀請家人或緊急照顧人，一起看照顧日曆和紀錄"}</span></div>
+            <span aria-hidden>›</span>
+          </Link>
+          <Link className="item" href="/prepare">
+            <div className="grow"><b>養前準備清單</b><br /><span className="small muted">{prepare ? `完成 ${prepare.done.length} 項，接著做下去` : "接回家前、第一週、第一個月要做的事和花費"}</span></div>
+            <span aria-hidden>›</span>
+          </Link>
+          <Link className="item" href="/plans">
+            <div className="grow"><b>方案</b><br /><span className="small muted">家庭方案、3D 紀念、合作方案</span></div>
+            <span aria-hidden>›</span>
+          </Link>
+          {canSeeOps(uid) && (
+            <Link className="item" href="/ops">
+              <div className="grow"><b>營運數據</b><br /><span className="small muted">所有飼主的統計（營運人員才看得到）</span></div>
+              <span aria-hidden>›</span>
+            </Link>
+          )}
+        </div>
+      </section>
+
+      <section className="card stack" style={{ marginTop: 18 }}>
+        <h2 style={{ margin: 0 }}>帳號與隱私</h2>
+        <div className="row" style={{ gap: 8 }}>
+          <a className="btn small" href="/api/me/export">下載我的資料</a>
+          <Link className="btn small" href="/privacy">隱私權政策</Link>
+          <Link className="btn small" href="/terms">使用條款</Link>
+          <ActionButton small label="登出" run={logoutAction} />
+        </div>
+        {!isDemo(uid) && <div><DeleteAccount /></div>}
+      </section>
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { aiConfigured } from "@/lib/ai/gemini";
 import { classifyPose } from "@/lib/ai/tasks";
 import { parseFileUrl, readFile } from "@/lib/media";
 import { updateMemorial } from "@/lib/repo";
@@ -11,6 +12,8 @@ export async function poseOf(m: MemorialDoc): Promise<Pose> {
   if (m.pose) return m.pose;
   const at = parseFileUrl(m.photos[0] ?? "");
   if (!at) return "站著";
+  // 沒有 AI（沒設定或離線模式）就先當作站著，不要每次打開都去試、在記錄裡留一堆錯誤
+  if (!aiConfigured()) return "站著";
   const look = async (): Promise<Pose> => {
     const img = await readFile(at.scope, at.file);
     if (!img) return "站著";

@@ -1,13 +1,14 @@
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
+import { offline } from "@/lib/offline";
 import { monthKey } from "@/lib/time";
 
 export type AiPart = { text: string } | { inlineData: { mimeType: string; data: string } };
 
 export class AiUnavailableError extends Error {}
 
-export const aiConfigured = () => Boolean(process.env.GEMINI_API_KEY);
+export const aiConfigured = () => Boolean(process.env.GEMINI_API_KEY) && !offline();
 export const MODEL = () => process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite";
 // 全平台每月上限，以及每位飼主每月上限（公開評估頁共用 "public"），避免費用失控。
 const MONTHLY_CALL_CAP = () => Number(process.env.AI_MONTHLY_CALL_CAP ?? 3000);
@@ -16,6 +17,8 @@ const PUBLIC_CALL_CAP = () => Number(process.env.AI_PUBLIC_MONTHLY_CAP ?? 500);
 
 let client: GoogleGenAI | null = null;
 export function ai() {
+  // 離線模式一律不呼叫 AI（API 暫停使用），各功能會改用規則結果或讓飼主自己填。
+  if (offline()) throw new AiUnavailableError("AI 目前暫停使用（離線模式）");
   if (!process.env.GEMINI_API_KEY) throw new AiUnavailableError("尚未設定 GEMINI_API_KEY");
   client ??= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY, httpOptions: { timeout: 45_000 } });
   return client;
