@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import * as THREE from "three";
 import { clampDistance, deviceQuaternion, floorHit, focalPx, fovDeg, stepBall, stepToward, type Ball } from "@/lib/arMath";
-import { jumpTravel, newAnim, stepAnim, triggerAct, type PetAct } from "@/lib/petAnim";
+import { canWalk, jumpTravel, newAnim, setPosture, spinTurn, stepAnim, triggerAct, type PetAct, type Posture } from "@/lib/petAnim";
 import { blocked, boxOnStage, boxToFloor, confirmed, distToEdge, markAt, mergeObstacles, nearestFree, planPath, type Obstacle } from "@/lib/obstacles";
 import { detectBlockers, loadDetector } from "@/lib/obstacleDetect";
 import { loadPetModel, type PetModel } from "@/lib/petModel";
@@ -20,7 +20,14 @@ const FIXED_PITCH = 0.32;
 const PACE = { walk: 0.9, trot: 2.2, run: 4.6 } as const;
 type Pace = keyof typeof PACE;
 
-type Cmd = "look" | "come" | "ball" | "jump" | "sit";
+type Cmd = "look" | "come" | "ball" | "jump" | PetAct | Posture;
+/** 「更多動作」裡的按鈕 */
+const MORE: { label: string; c: Cmd }[] = [
+  { label: "握手", c: "paw" }, { label: "拜託", c: "beg" }, { label: "轉圈", c: "spin" }, { label: "翻滾", c: "rollover" },
+  { label: "翻肚", c: "wiggle" }, { label: "抖一抖", c: "shake" }, { label: "抓癢", c: "scratch" }, { label: "伸懶腰", c: "stretch" },
+  { label: "邀你玩", c: "bow" }, { label: "睡覺", c: "side" }, { label: "起來", c: "stand" },
+];
+const POSTURE_CMD = new Set<Cmd>(["sit", "down", "side", "belly", "stand"]);
 type Thrown = Ball & { mesh: THREE.Mesh; shadow: THREE.Mesh; t: number; rest: number; chased: boolean; held: boolean };
 
 function blobTexture() {
@@ -66,6 +73,7 @@ export function PetCamera({ url, name, heightCm, traits, pose = "站著", passed
   const [cameraOk, setCameraOk] = useState(true);
   const [gyro, setGyro] = useState<boolean | null>(null);
   const [sitting, setSitting] = useState(false);
+  const [more, setMore] = useState(false);
   const [loaded, setLoaded] = useState<"loading" | "ready" | "error">("loading");
   /** 已經認出的家具（顯示用），以及現在是不是找不到空位 */
   const [avoiding, setAvoiding] = useState("");
@@ -382,11 +390,13 @@ export function PetCamera({ url, name, heightCm, traits, pose = "站著", passed
       route = [];
       noticeYou();
       if (c === "look") { act("tilt"); heart(); }
-      if (c === "come" && resting) { reappear(inFront(Math.max(1.0, H * 3))); return; }
-      if (c === "come") go(inFront(Math.max(1.0, H * 3)), null, () => { heart(); act(temper.affection > 0.55 ? "hop" : "wag"); });
-      if (c === "ball") throwBall();
-      if (c === "jump") { halt(); act("jump"); }
-      if (c === "sit") { halt(); act("sit"); }
+      else if (c === "come" && resting) { reappear(inFront(Math.max(1.0, H * 3))); return; }
+      else if (c === "come") go(inFront(Math.max(1.0, H * 3)), null, () => { heart(); act(temper.affection > 0.55 ? "hop" : "wag"); });
+      else if (c === "ball") throwBall();
+      else if (resting) return;
+      // 坐下、趴下、睡覺、翻肚、起來：換成那個姿勢並一直維持；其他是做一次的動作（需要的話會先坐好或站好）
+      else if (POSTURE_CMD.has(c)) { halt(); setPosture(anim, c as Posture); }
+      else { halt(); act(c as PetAct); if (c === "paw" || c === "beg") setTimeout(heart, 1200); }
     };
 
     /** 沒人理牠的時候，依個性自己找事做。 */
@@ -402,7 +412,14 @@ export function PetCamera({ url, name, heightCm, traits, pose = "站著", passed
         route.push(home);
         if (Math.random() < temper.energy) act("jump");
       } else if (r < temper.energy + temper.calm) {
-        act("sit");
+        const k = Math.random() * (1 + temper.calm + temper.curious);
+        if (k < 0.35) act(Math.random() < 0.5 ? "stretch" : "shake");
+        else if (k < 0.5) act("scratch");
+        else if (k < 1) setPosture(anim, anim.posture === "sit" ? "down" : "sit");
+        // 站著要趴下時，常會先在原地繞一圈、低頭聞一聞再趴
+        else if (k < 1 + temper.calm && anim.posture === "stand" && Math.random() < 0.5) { act("circle"); anim.then = "down"; }
+        else if (k < 1 + temper.calm) setPosture(anim, anim.posture === "down" ? "side" : "down");
+        else act("sniff");
       } else if (r < temper.energy + temper.calm + temper.affection) {
         go(inFront(Math.max(1.0, H * 3)), null, () => act("wag"));
       } else {
@@ -668,8 +685,9 @@ export function PetCamera({ url, name, heightCm, traits, pose = "站著", passed
       // 跑一圈的路線
       if (!walkTo && route.length) go(route.shift()!, "run");
       // 移動
-      const speedM = walkTo ? PACE[pace] * H : 0;
-      if (walkTo) {
+      const wantM = walkTo ? PACE[pace] * H : 0;
+      const speedM = canWalk(anim) ? wantM : 0;
+      if (walkTo && speedM > 0) {
         lastWalk = now;
         if (stepToward(pet, walkTo, speedM * dt)) {
           if (path.length) walkTo = path.shift()!;
@@ -712,7 +730,8 @@ export function PetCamera({ url, name, heightCm, traits, pose = "站著", passed
         if (!turning) d = 0;
       }
       if (jv > 0) d = 0;
-      if (resting) { d = 0; turning = false; }
+      if (resting || anim.act === "spin" || anim.act === "circle" || anim.posture !== "stand") { d = 0; turning = false; }
+      yaw += spinTurn(anim) * dt;
       yaw += d * Math.min(1, dt * (moving ? (pace === "run" ? 5 : 8) : 3));
       // 看你一陣子、再看看別的地方；黏人的看你久一點
       if (now > gazeUntil) {
@@ -720,7 +739,7 @@ export function PetCamera({ url, name, heightCm, traits, pose = "站著", passed
         gazeUntil = now + (gazeOn ? 2000 + 3500 * temper.affection : 2500) + Math.random() * 2500;
       }
       const look = Math.atan2(Math.sin(toCam - yaw), Math.cos(toCam - yaw));
-      model.update(stepAnim(anim, dt, { speed: speedM / H, look, restLook: model.headYaw, turning, gaze: gazeOn ? 1 : 0.15 }));
+      model.update(stepAnim(anim, dt, { speed: wantM / H, look, restLook: model.headYaw, turning, gaze: gazeOn ? 1 : 0.15 }));
       group.visible = true;
       group.position.copy(pet);
       model.mesh.rotation.y = yaw;
@@ -838,12 +857,19 @@ export function PetCamera({ url, name, heightCm, traits, pose = "站著", passed
           <p className="petcam-hint"><span>{hint}{avoiding ? <><br />會避開：{avoiding}</>
             : !xrOn && cameraOk && entered && tools !== "ready" && <><br />{tools === "loading" ? "認家具的工具還在下載，可以先自己標障礙物" : "現在認不出家具，請自己標障礙物"}</>}</span></p>
           <div className="ar3d-play">
+            {/* 更多動作排在上面幾行，常用的留在最下面 */}
+            {!resting && more && <>
+              {MORE.map((m) => <button key={m.c} className="btn small-btn" onClick={() => cmd.current(m.c)}>{m.label}</button>)}
+              <span className="ar3d-break" aria-hidden="true" />
+            </>}
             {resting && <button className="btn" onClick={() => cmd.current("look")}>叫牠看你</button>}
             <button className="btn" onClick={() => cmd.current("come")}>{resting ? "換到我面前" : "叫牠過來"}</button>
             {!resting && <>
               <button className="btn" onClick={() => cmd.current("ball")}>丟球</button>
               <button className="btn" onClick={() => cmd.current("jump")}>跳一下</button>
               <button className="btn" onClick={() => cmd.current("sit")}>坐下</button>
+              <button className="btn" onClick={() => cmd.current("down")}>趴下</button>
+              <button className="btn" aria-expanded={more} onClick={() => setMore(!more)}>{more ? "收起" : "更多動作"}</button>
             </>}
             {!xrOn && cameraOk && <button className="btn" aria-pressed={marking} onClick={() => setMarking(!marking)}>{marking ? "標好了" : "標障礙物"}</button>}
           </div>

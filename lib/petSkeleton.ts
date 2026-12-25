@@ -39,6 +39,16 @@ export type Skel = {
   face: V;            // 頭朝的方向（水平單位向量）
   mouth: V;           // 嘴巴的位置
   tailDroop: number;  // 尾巴原本垂下的角度
+  downPy: number;     // 趴下時骨盆的高度
+  downSy: number;     // 趴下時前肩的高度
+  halfW: number;      // 軀幹一半的寬度（側躺時身體中線離地多高）
+  halfH: number;      // 背到身體中線的距離（翻肚時身體中線離地多高）
+  sitPx: number;      // 坐下時骨盆的前後位置（趴下時屁股留在這裡）
+  lieY: number[];     // 趴下時每條腳離地多高（前腳是手肘、後腳是腳掌；腳越粗越高）
+  sitPawY: number;    // 坐下時後腳掌離地多高（腳掌放平時腳跟才不會插進地板）
+  bellyNeck: number;  // 翻肚時脖子往肚子那邊收多少，頭才不會插進地板
+  sleepNeck: number;  // 側躺睡著時頭多轉多少，才會貼著地
+  sniffNeck: number;  // 聞地上時要低多深（前半身往下壓、前腳微彎、脖子往下伸），鼻子才碰得到地
   skinIndex: Uint16Array;
   skinWeight: Float32Array;
 };
@@ -316,8 +326,26 @@ export function buildSkeleton(pos: Float32Array, rig: RigInfo, index: ArrayLike<
   }
   const sitY = clamp(-low + 0.01, 0.14, P0.y - 0.15);
   const shoulder = legs[0].hip.clone().add(legs[1].hip).multiplyScalar(0.5);
-  const skel: Skel = { rest, legs, shoulder, sitY, sitTail: tailDroop * 0.9, headYaw, face, mouth, tailDroop, skinIndex, skinWeight };
-  fitSit(skel, pos);
+
+  // ── 趴下、側躺、翻肚時身體離地多高（只量軀幹，不含腳、頭、尾巴）
+  const tz: number[] = [];
+  for (let i = 0; i < n; i++) if (isTorso(i) && Y(i) > belly) tz.push(Math.abs(Z(i)));
+  tz.sort((a, b) => a - b);
+  const halfW = clamp(tz.length ? tz[Math.floor(tz.length * 0.9)] : 0.15, 0.06, 0.4);
+  const topAt = (x0: number, fb: number) => {
+    const ys: number[] = [];
+    for (let i = 0; i < n; i++) if (isTorso(i) && Math.abs(X(i) - x0) < 0.06) ys.push(Y(i));
+    ys.sort((a, b) => a - b);
+    return ys.length >= 5 ? ys[Math.floor(ys.length * 0.95)] : fb;
+  };
+  const halfH = clamp((topAt(rig.backX, P0.y + 0.1) - P0.y + topAt(xc, rest[CHEST].y + 0.1) - rest[CHEST].y) / 2, 0.05, 0.4);
+  // 趴下：前肩低到手肘碰地（上臂往後斜），但胸口不能穿進地板；骨盆低到肚子貼地
+  const downSy = Math.max(((legs[0].l1 + legs[1].l1) / 2) * 0.62 + 0.03, shoulder.y - belly + 0.012);
+  const downPy = Math.max(0.08, P0.y - belly + 0.03);
+
+  const skel: Skel = { rest, legs, shoulder, sitY, sitTail: tailDroop * 0.9, headYaw, face, mouth, tailDroop, downPy, downSy, halfW, halfH, sitPx: P0.x,
+    lieY: [0.035, 0.035, 0.035, 0.035], sitPawY: 0.012, bellyNeck: 0.8, sleepNeck: 0.3, sniffNeck: 0.7, skinIndex, skinWeight };
+  fitPoses(skel, pos);
   return skel;
 }
 
@@ -339,8 +367,33 @@ export type Frame = {
   nod: number;      // 低頭（負值＝抬頭）
   wag: number; wagAmp: number; tailUp: number;
   breath: number;
+  // ── 躺著的姿勢（0 ~ 1；三個加起來最多 1，剩下的比例是站著或坐著）
+  down: number;     // 趴下：前腳往前平放、後腳收在肚子旁邊
+  side: number;     // 側躺
+  belly: number;    // 翻肚：背貼地、四腳朝天
+  sideDir: number;  // 側躺、翻滾往哪邊倒：+1 或 -1
+  over: number;     // 翻滾：趴著時身體沿前後的軸多轉了多少（一圈是 2π）
+  curl: number;     // 0 ~ 1 四隻腳收向身體（翻滾時）
+  sleep: number;    // 0 ~ 1 睡著：頭放低，側躺時頭也貼著地
+  // ── 動作
+  bow: number;      // 0 ~ 1 伸懶腰、邀你玩：前半身趴低、屁股翹高
+  beg: number;      // 0 ~ 1 拜託：坐著把上半身立起來，前腳收在胸前
+  paw: number;      // 0 ~ 1 握手：舉起一隻前腳
+  pawSide: number;  // 用哪一邊的腳：+1 是 legs[0]、-1 是 legs[1]（伸懶腰抬後腳時是 legs[2]、legs[3]）
+  sniff: number;    // 0 ~ 1 低頭聞地上
+  bend: number;     // 身體左右彎（轉彎、轉圈），弧度
+  roll: number;     // 抖身體：身體沿前後的軸左右轉的幅度，弧度
+  rollW: number;    // 抖身體的相位：頭先抖、越後面越晚，一波從頭傳到尾巴
+  reach: number;    // 0 ~ 1 伸懶腰的後半段：身體往前推、胸口抬起來、後腳往後伸直
+  kick: number;     // 0 ~ 1 伸懶腰時一隻後腳往後抬（哪一隻看 pawSide）
+  scratch: number;  // 0 ~ 1 坐著用後腳抓脖子
+  scratchW: number; // 抓癢的相位
+  scratchSide: number; // 用哪一側的後腳抓：+1 是 +Z 那側（牠的右邊）、-1 是 -Z 那側
 };
-export const restFrame = (): Frame => ({ sit: 0, phase: 0, amp: 0, stride: 0, trot: 0, gallop: 0, flex: 0, rock: 0, tuck: 0, lift: 0, crouch: 0, look: 0, tilt: 0, nod: 0, wag: 0, wagAmp: 0, tailUp: 0, breath: 0 });
+export const restFrame = (): Frame => ({
+  sit: 0, phase: 0, amp: 0, stride: 0, trot: 0, gallop: 0, flex: 0, rock: 0, tuck: 0, lift: 0, crouch: 0, look: 0, tilt: 0, nod: 0, wag: 0, wagAmp: 0, tailUp: 0, breath: 0,
+  down: 0, side: 0, belly: 0, sideDir: 1, over: 0, curl: 0, sleep: 0, bow: 0, beg: 0, paw: 0, pawSide: 1, sniff: 0, bend: 0, roll: 0, rollW: 0, reach: 0, kick: 0, scratch: 0, scratchW: 0, scratchSide: 1,
+});
 
 export type Solved = { pos: V[]; q: Q[] };
 export const newSolved = (): Solved => ({ pos: BONES.map(() => V3()), q: BONES.map(() => new THREE.Quaternion()) });
@@ -349,12 +402,18 @@ export const newSolved = (): Solved => ({ pos: BONES.map(() => V3()), q: BONES.m
 const SIT_TILT = 1.0;
 /** 坐下時胸口最多比站姿往下轉多少（再多就變成駝背）。 */
 const CHEST_DIP = 0.1;
-const AY = V3(0, 1, 0), AZ = V3(0, 0, 1);
-const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
-const va = V3(), vb = V3(), vc = V3(), vd = V3(), ve = V3();
+/** 趴著時前肩比手肘高出上臂長度的幾成（越大胸口撐得越高、前腳伸得越出去）。 */
+const PROP = 0.6;
+/** 拜託的時候，骨盆到前肩這條線跟地板的夾角（快要立直）。 */
+const BEG_ANG = 1.2;
+const AX = V3(1, 0, 0), AY = V3(0, 1, 0), AZ = V3(0, 0, 1);
+const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), qc = new THREE.Quaternion(), qi = new THREE.Quaternion();
+const va = V3(), vb = V3(), vd = V3(), ve = V3();
 const rotY = (q: Q, a: number) => q.setFromAxisAngle(AY, a);
 const frac = (x: number) => x - Math.floor(x);
 const TAU = Math.PI * 2;
+/** 腳掌（腳踝 → 腳掌那一節）要往前轉多少才會平放在地上。站姿時這一節本來就往前斜，每隻不一樣。 */
+const flatOf = (L: Leg) => -Math.atan2(L.paw.y - L.ankle.y, L.paw.x - L.ankle.x);
 // 每條腿在步伐裡的起點：走路是後左→前左→後右→前右，小跑是對角線的兩隻腳一起
 const WALK_OFF = [0.25, 0.75, 0, 0.5];
 const TROT_OFF = [0.5, 1.0, 0, 0.5];
@@ -369,8 +428,10 @@ export function legOffset(k: number, trot: number, gallop: number) {
 export const dutyOf = (trot: number, gallop: number) => (0.62 - 0.12 * trot) * (1 - gallop) + 0.36 * gallop;
 
 /** 坐下後，某些點裡最低的在哪（把網格真的擺成坐姿來量）。skip：忽略最低的幾成，長毛垂下來的那一撮不算。 */
-function lowestSitting(s: Skel, pos: ArrayLike<number>, verts: number[], out: Solved, skip: number) {
-  solvePose(s, { ...restFrame(), sit: 1 }, out);
+/** 擺成姿勢 f 之後，這些點裡第 q 低（0 ~ 1 的比例）的高度。直接用骨架算，不經過 three.js。 */
+function lowest(s: Skel, pos: ArrayLike<number>, verts: number[], f: Frame, out: Solved, q: number) {
+  if (!verts.length) return 0;
+  solvePose(s, f, out);
   const v = V3(), sum = V3();
   const ys = new Float32Array(verts.length);
   verts.forEach((i, n) => {
@@ -381,56 +442,177 @@ function lowestSitting(s: Skel, pos: ArrayLike<number>, verts: number[], out: So
     }
     ys[n] = sum.y;
   });
-  return ys.sort()[Math.floor(verts.length * skip)];
+  return ys.sort()[Math.floor(verts.length * q)];
 }
 
 /**
- * 坐姿照這隻的身形微調：骨盆實際仰多少會受身長和前腳長度限制，先估的高度常常太高（屁股懸空、變成半蹲）。
- * 這裡真的擺成坐姿去量，把屁股降到碰地；再把尾巴抬到不會插進地板。
+ * 坐、趴、側躺、翻肚、睡著的高度照這隻的身形微調：先估的數字常常讓身體懸空或穿進地板（毛多、腳粗、頭大都不一樣）。
+ * 這裡真的擺出每個姿勢去量最低的地方，調到剛好貼地。
  */
-function fitSit(s: Skel, pos: ArrayLike<number>) {
-  const butt: number[] = [], tail: number[] = [];
-  for (let i = 0; i < s.skinIndex.length / 4; i++) {
-    let p = 0, t = 0;
+function fitPoses(s: Skel, pos: ArrayLike<number>) {
+  // 每個點歸到權重最大的骨頭；點太多時隔幾個取一個就夠了
+  const n = s.skinIndex.length / 4, step = Math.max(1, Math.floor(n / 12000));
+  const butt: number[] = [], tail: number[] = [], rear: number[] = [], chest: number[] = [], head: number[] = [];
+  const leg: number[][] = [[], [], [], []], thigh: number[] = [], shin: number[] = [];
+  for (let i = 0; i < n; i += step) {
+    let p = 0, t = 0, best = 0, bw = -1;
     for (let j = 0; j < 4; j++) {
       const b = s.skinIndex[i * 4 + j], w = s.skinWeight[i * 4 + j];
       if (b === PELVIS) p += w; else if (b >= TAIL && b < TAIL + 3) t += w;
+      if (w > bw) { bw = w; best = b; }
     }
     if (t > 0.5) tail.push(i); else if (p > 0.7) butt.push(i);
+    if (best === PELVIS || best === SPINE) rear.push(i);
+    else if (best === CHEST) chest.push(i);
+    else if (best === NECK || best === HEAD) head.push(i);
+    else if (best >= LEG) {
+      const k = s.legs.findIndex((L) => best >= L.bone && best < L.bone + 3);
+      if (k >= 0) {
+        const L = s.legs[k];
+        // 前腳整條都量；後腳只量小腿和腳掌（大腿由骨盆的高度決定）
+        if (L.front || best > L.bone) leg[k].push(i);
+        if (!L.front) (best === L.bone ? thigh : shin).push(i);
+      }
+    }
   }
   const out = newSolved();
-  const first = s.sitY;
-  if (butt.length) for (let k = 0; k < 8; k++) {
-    s.sitY = clamp(s.sitY - 0.7 * (lowestSitting(s, pos, butt, out, 0.08) + 0.01), 0.12, first);
+  const low = (verts: number[], f: Partial<Frame>, q = 0.02) => lowest(s, pos, verts, { ...restFrame(), ...f }, out, q);
+
+  // 坐下：屁股剛好碰地，大腿也不能插進地板；後腳掌放平，腳跟不插進地板
+  const P0y = s.rest[PELVIS].y, first = s.sitY;
+  if (butt.length) for (let k = 0; k < 10; k++) {
+    const m = Math.min(low(butt, { sit: 1 }), thigh.length ? low(thigh, { sit: 1 }) : Infinity);
+    s.sitY = clamp(s.sitY - 0.7 * (m + 0.01), 0.12, Math.max(first, P0y - 0.08));
   }
+  for (let k = 0; k < 8; k++) s.sitPawY = clamp(s.sitPawY - 0.8 * (low(shin, { sit: 1 }) + 0.005), 0, 0.15);
   if (tail.length) {
     // 找剛好不插進地板的最小角度；怎麼抬都不夠（尾巴根部太低）就用最高的那個，不要一直折上去
     let best = s.sitTail, high = -Infinity;
     for (let a = Math.min(s.sitTail, 1); a <= 1.3; a += 0.1) {
       s.sitTail = a;
-      const y = lowestSitting(s, pos, tail, out, 0.05);
+      const y = low(tail, { sit: 1 }, 0.05);
       if (y > high + 0.005) { high = y; best = a; }
       if (y > -0.02) break;
     }
     s.sitTail = best;
   }
+  solvePose(s, { ...restFrame(), sit: 1 }, out);
+  s.sitPx = out.pos[PELVIS].x;
+
+  // 趴下：肚子、胸口貼地，再把四條腳抬到不穿進地板
+  const S0y = s.shoulder.y;
+  const hips = [...rear, ...thigh]; // 屁股靠在收起來的後腿上
+  for (let k = 0; k < 10; k++) {
+    const r = low(hips, { sit: 1, down: 1 }), c = low(chest, { sit: 1, down: 1 });
+    s.downPy = clamp(s.downPy - 0.8 * r, 0.05, P0y);
+    s.downSy = clamp(s.downSy - 0.8 * c, 0.05, S0y);
+  }
+  for (let j = 0; j < 4; j++) for (let k = 0; k < 8; k++) {
+    const y = low(leg[j], { sit: 1, down: 1 }, 0.02);
+    s.lieY[j] = clamp(s.lieY[j] - 0.8 * y, 0, 0.3);
+  }
+  // 醒著趴的時候胸口靠前腳撐著、離地一點點：前肩夠高，手肘才放得下、前腳才伸得出去（不然前腳會整個收在胸口裡面）
+  const fl = s.legs.filter((L) => L.front);
+  const prop = fl.reduce((a, L) => a + s.lieY[L.bone === s.legs[0].bone ? 0 : 1] + L.l1 * PROP, 0) / fl.length;
+  if (prop > s.downSy) {
+    s.downSy = prop;
+    for (let j = 0; j < 2; j++) for (let k = 0; k < 6; k++) s.lieY[j] = clamp(s.lieY[j] - 0.8 * low(leg[j], { sit: 1, down: 1 }, 0.02), 0, 0.3);
+  }
+  // 側躺、翻肚：身體中線的高度，量到身體剛好貼地
+  for (let k = 0; k < 8; k++) s.halfW = clamp(s.halfW - 0.9 * low([...rear, ...chest], { sit: 1, side: 1 }), 0.04, 0.6);
+  for (let k = 0; k < 8; k++) s.halfH = clamp(s.halfH - 0.9 * low([...rear, ...chest], { sit: 1, belly: 1 }), 0.04, 0.6);
+  // 翻肚時頭會跟著翻到身體下面：脖子往肚子那邊收，收到頭不插進地板就好
+  for (let a = 0; a <= 1.6 + 1e-6; a += 0.1) {
+    s.bellyNeck = a;
+    if (low(head, { sit: 1, belly: 1 }) > -0.005) break;
+  }
+  // 側躺睡著：頭整顆貼地
+  let bestA = 0, bestE = Infinity;
+  for (let a = -0.4; a <= 1.2 + 1e-6; a += 0.1) {
+    s.sleepNeck = a;
+    const e = Math.abs(low(head, { sit: 1, side: 1, sleep: 1 }));
+    if (e < bestE) { bestE = e; bestA = a; }
+  }
+  s.sleepNeck = bestA;
+  // 聞地上：鼻子低到快碰到地
+  for (let a = 0.2; a <= 1.4 + 1e-6; a += 0.05) {
+    s.sniffNeck = a;
+    if (low(head, { sniff: 1 }, 0.01) < 0.04) break;
+  }
 }
 
-/** 由姿勢參數算出每根骨頭的位置和旋轉（相對站姿）。 */
-export function solvePose(s: Skel, f: Frame, out: Solved): Solved {
+/**
+ * 一個姿勢的目標：骨盆位置、身體各節（含頭和尾巴）的旋轉、四個腳掌放哪、腳掌朝哪。
+ * 站坐、趴下、側躺、翻肚各自先算好，再依比例混合，最後才解膝蓋。
+ */
+type Target = { pelvis: V; q: Q[]; paw: V[]; foot: Q[] };
+const newTarget = (): Target => ({ pelvis: V3(), q: BONES.map(() => new THREE.Quaternion()), paw: [V3(), V3(), V3(), V3()], foot: [0, 1, 2, 3].map(() => new THREE.Quaternion()) });
+const TB = newTarget(), TL = newTarget();
+const FK = BONES.map(() => V3());
+
+/** 由身體各節的旋轉算出關節位置（含四個髖關節）。 */
+function bodyFK(s: Skel, t: Target, p: V[]) {
+  const r = s.rest, q = t.q;
+  p[PELVIS].copy(t.pelvis);
+  p[SPINE].copy(r[SPINE]).sub(r[PELVIS]).applyQuaternion(q[PELVIS]).add(p[PELVIS]);
+  p[CHEST].copy(r[CHEST]).sub(r[SPINE]).applyQuaternion(q[SPINE]).add(p[SPINE]);
+  p[NECK].copy(r[NECK]).sub(r[CHEST]).applyQuaternion(q[CHEST]).add(p[CHEST]);
+  p[HEAD].copy(r[HEAD]).sub(r[NECK]).applyQuaternion(q[NECK]).add(p[NECK]);
+  p[TAIL].copy(r[TAIL]).sub(r[PELVIS]).applyQuaternion(q[PELVIS]).add(p[PELVIS]);
+  p[TAIL + 1].copy(r[TAIL + 1]).sub(r[TAIL]).applyQuaternion(q[TAIL]).add(p[TAIL]);
+  p[TAIL + 2].copy(r[TAIL + 2]).sub(r[TAIL + 1]).applyQuaternion(q[TAIL + 1]).add(p[TAIL + 1]);
+  for (const L of s.legs) {
+    const parent = L.front ? CHEST : PELVIS;
+    p[L.bone].copy(L.hip).sub(r[parent]).applyQuaternion(q[parent]).add(p[parent]);
+  }
+}
+
+/** 脖子和頭：身體仰起來時頭保持水平；轉頭由脖子和頭分擔。tc：胸口仰角；lift：脖子多抬一點（趴著時頭要抬起來）。 */
+function headOf(s: Skel, f: Frame, q: Q[], tc: number, lift: number) {
+  const look = clamp(f.look, -1.7, 1.7);
+  const d = s.sniffNeck * f.sniff;
+  // 抓癢：脖子往抓的那一邊彎下去、頭歪向那隻腳（往 +Z 轉是繞 Y 負轉）
+  const sc = f.scratch * f.sit * (f.scratchSide >= 0 ? 1 : -1), sa = Math.abs(sc);
+  rotY(q[NECK], look * 0.4 + 0.6 * f.bend - 0.5 * sc).multiply(qa.setFromAxisAngle(AZ, tc * 0.35 + lift - 1.2 * d - 0.3 * f.sleep - 0.55 * sa));
+  vb.set(s.face.z, 0, -s.face.x); // 繞這個軸轉＝低頭
+  rotY(q[HEAD], look + 0.8 * f.bend - 0.7 * sc).multiply(qa.setFromAxisAngle(s.face, f.tilt + 0.5 * sc))
+    .multiply(qb.setFromAxisAngle(vb, f.nod + 0.35 * f.sniff + 0.55 * d + 0.2 * f.sleep + 0.3 * sa));
+}
+
+/** 尾巴：一節一節接力擺動。base：跟著身體的仰角；raise：往上抬多少。 */
+function tailOf(f: Frame, q: Q[], base: number, raise: number) {
+  const w1 = f.wagAmp * Math.sin(f.wag), w2 = w1 + f.wagAmp * 0.9 * Math.sin(f.wag - 0.8), w3 = w2 + f.wagAmp * 0.9 * Math.sin(f.wag - 1.6);
+  const yb = -0.6 * f.bend;
+  rotY(q[TAIL], w1 + yb).multiply(qa.setFromAxisAngle(AZ, base - raise * 0.6));
+  rotY(q[TAIL + 1], w2 + yb).multiply(qa.setFromAxisAngle(AZ, base - raise * 0.9));
+  rotY(q[TAIL + 2], w3 + yb).multiply(qa.setFromAxisAngle(AZ, base - raise));
+}
+
+/** 前腳趴在地上：手肘碰地、前臂往前平放、腳掌朝前。y 是手肘離地多高（腳越粗越高）。回傳腳掌的位置。 */
+function forearmFlat(L: Leg, hip: V, y: number, out: V) {
+  const dy = Math.max(0, hip.y - y);
+  const back = Math.sqrt(Math.max(0, L.l1 * L.l1 - dy * dy));
+  const foot = L.paw.distanceTo(L.ankle);
+  return out.set(hip.x - back + L.l2 * 0.95 + foot * 0.95, y * 0.6, hip.z * 0.92);
+}
+
+/** 站著、走路、坐下、跳躍，以及從站、坐變化出來的動作（伸懶腰、拜託、握手、抖身體、聞地上）。 */
+function basePose(s: Skel, f: Frame, t: Target) {
   const { rest, legs } = s;
-  const { pos: p, q } = out;
+  const q = t.q;
   const P0 = rest[PELVIS], S0 = s.shoulder;
 
   // 身體：骨盆高度決定身體仰角，讓前肩一直留在前腳正上方（坐下時前腳自然撐直）
   const vx = S0.x - P0.x, vy = S0.y - P0.y;
   const D = Math.hypot(vx, vy), a0 = Math.atan2(vy, vx);
+  const bow = f.bow * (1 - f.sit);
+  const reach = f.reach * (1 - f.sit);
   const bob = f.amp * (-0.006 + 0.008 * Math.sin(f.phase * 2 * TAU));
   const common = f.lift - f.crouch + bob;
-  const py = P0.y + (s.sitY - P0.y) * f.sit + common - f.rock * 0.5;
-  const sy = S0.y - 0.02 * f.sit + common - f.crouch * 0.3 + f.rock * 0.5;
+  const py = P0.y + (s.sitY - P0.y) * f.sit + common - f.rock * 0.5 + 0.02 * bow - 0.05 * reach;
+  const sy = S0.y - 0.02 * f.sit + common - f.crouch * 0.3 + f.rock * 0.5 + (s.downSy + 0.04 - S0.y) * bow - 0.13 * s.sniffNeck * f.sniff - 0.015 * reach;
   const ang = Math.asin(clamp((sy - py) / D, -1, 1));
-  const th = ang - a0;
+  let th = ang - a0;
   let px = S0.x - D * Math.cos(ang);
   const sway = 0.05 * f.amp * Math.sin(f.phase * TAU);
 
@@ -459,41 +641,41 @@ export function solvePose(s: Skel, f: Frame, out: Solved): Solved {
     tc = chestAt(curl);
     px = S0.x - ax * Math.cos(th + curl) + ay * Math.sin(th + curl) - B * Math.cos(tc + b0);
   }
-  // 弓背：骨盆往下轉、胸往下轉（頭朝 +X，繞 Z 正轉是抬頭），中間的脊椎不動
-  rotY(q[PELVIS], -sway).multiply(qa.setFromAxisAngle(AZ, th + f.flex * 0.5 + curl));
+  // 拜託：屁股留在原地，上半身繞著屁股立起來，前腳離地
+  const beg = f.beg * f.sit;
+  if (beg > 0) {
+    const tb = BEG_ANG - a0;
+    th += (tb - th) * beg;
+    tc += (tb * 0.9 - tc) * beg;
+    curl *= 1 - beg;
+  }
+  // 弓背：骨盆往下轉、胸往下轉（頭朝 +X，繞 Z 正轉是抬頭），中間的脊椎不動；轉彎時前後兩半往同一邊彎
+  // 抓癢：上半身稍微轉向抓的那一邊
+  const scr = f.scratch * f.sit, zs = f.scratchSide >= 0 ? 1 : -1;
+  rotY(q[PELVIS], -sway - 0.5 * f.bend + 0.08 * zs * scr).multiply(qa.setFromAxisAngle(AZ, th + f.flex * 0.5 + curl));
   q[SPINE].setFromAxisAngle(AZ, tc);
-  rotY(q[CHEST], sway).multiply(qa.setFromAxisAngle(AZ, tc - f.flex * 0.5 + 0.012 * Math.sin(f.breath)));
-  p[PELVIS].set(px, py, P0.z);
-  p[SPINE].copy(va.copy(rest[SPINE]).sub(P0).applyQuaternion(q[PELVIS])).add(p[PELVIS]);
-  p[CHEST].copy(va.copy(rest[CHEST]).sub(rest[SPINE]).applyQuaternion(q[SPINE])).add(p[SPINE]);
-  p[NECK].copy(va.copy(rest[NECK]).sub(rest[CHEST]).applyQuaternion(q[CHEST])).add(p[CHEST]);
+  rotY(q[CHEST], sway + 0.5 * f.bend - 0.2 * zs * scr).multiply(qa.setFromAxisAngle(AZ, tc - f.flex * 0.5 + 0.012 * Math.sin(f.breath) - 0.6 * s.sniffNeck * f.sniff));
+  t.pelvis.set(px + 0.09 * reach, py, P0.z); // 伸懶腰後半段：腳踩著不動，身體往前推，後腳就往後伸直
+  headOf(s, f, q, tc, 0);
+  // 尾巴：坐下時抬平才不會插進地板
+  tailOf(f, q, th * (1 - f.sit), f.tailUp + s.sitTail * f.sit);
+  // 抖身體：整個身體沿前後的軸左右轉，頭先甩、一波一波傳到屁股和尾巴尖（越後面越晚）；頭甩最大、屁股最小，腳踩著不動
+  if (f.roll) {
+    const r = (gain: number, lag: number) => qa.setFromAxisAngle(AX, f.roll * gain * Math.sin(f.rollW - lag));
+    q[PELVIS].premultiply(r(0.55, 1.2));
+    q[SPINE].premultiply(r(0.8, 0.9));
+    q[CHEST].premultiply(r(1, 0.6));
+    q[NECK].premultiply(r(1.1, 0.3));
+    q[HEAD].premultiply(r(1.2, 0));
+    for (let i = 0; i < 3; i++) q[TAIL + i].premultiply(r(0.5 + 0.3 * i, 1.5 + 0.4 * i));
+  }
+  bodyFK(s, t, FK);
 
-  // 脖子和頭：身體仰起來時頭保持水平；轉頭由脖子和頭分擔
-  const look = clamp(f.look, -1.7, 1.7);
-  rotY(q[NECK], look * 0.4).multiply(qa.setFromAxisAngle(AZ, tc * 0.35));
-  vb.set(s.face.z, 0, -s.face.x); // 繞這個軸轉＝低頭
-  rotY(q[HEAD], look).multiply(qa.setFromAxisAngle(s.face, f.tilt)).multiply(qb.setFromAxisAngle(vb, f.nod));
-  p[HEAD].copy(va.copy(rest[HEAD]).sub(rest[NECK]).applyQuaternion(q[NECK])).add(p[NECK]);
-
-  // 尾巴：一節一節接力擺動；坐下時抬平才不會插進地板
-  const raise = f.tailUp + s.sitTail * f.sit;
-  const base = th * (1 - f.sit);
-  const w1 = f.wagAmp * Math.sin(f.wag), w2 = w1 + f.wagAmp * 0.9 * Math.sin(f.wag - 0.8), w3 = w2 + f.wagAmp * 0.9 * Math.sin(f.wag - 1.6);
-  rotY(q[TAIL], w1).multiply(qa.setFromAxisAngle(AZ, base - raise * 0.6));
-  rotY(q[TAIL + 1], w2).multiply(qa.setFromAxisAngle(AZ, base - raise * 0.9));
-  rotY(q[TAIL + 2], w3).multiply(qa.setFromAxisAngle(AZ, base - raise));
-  p[TAIL].copy(va.copy(rest[TAIL]).sub(P0).applyQuaternion(q[PELVIS])).add(p[PELVIS]);
-  p[TAIL + 1].copy(va.copy(rest[TAIL + 1]).sub(rest[TAIL]).applyQuaternion(q[TAIL])).add(p[TAIL]);
-  p[TAIL + 2].copy(va.copy(rest[TAIL + 2]).sub(rest[TAIL + 1]).applyQuaternion(q[TAIL + 1])).add(p[TAIL + 1]);
-
-  // 腿：先決定腳掌要踩在哪，再反推膝蓋
+  // 腿：先決定腳掌要踩在哪
   const beta = dutyOf(f.trot, f.gallop); // 一圈裡腳踩在地上的比例
   const air = Math.max(0, f.lift - 0.02) * 0.85;
   for (let k = 0; k < 4; k++) {
     const L = legs[k];
-    const b = L.bone;
-    const parent = L.front ? CHEST : PELVIS;
-    const hip = p[b].copy(va.copy(L.hip).sub(rest[parent]).applyQuaternion(q[parent])).add(p[parent]);
     const ph = frac(f.phase + legOffset(k, f.trot, f.gallop));
     let dx: number, dy = 0, swing = 0;
     if (ph < beta) dx = 0.5 - ph / beta; // 踩在地上：隨身體前進而往後
@@ -505,7 +687,7 @@ export function solvePose(s: Skel, f: Frame, out: Solved): Solved {
     }
     // 奔跑時前腳往前伸得多、後腳落在肚子下方就好，腳才不會擠在一起
     dx += (L.front ? 0.18 : -0.2) * f.gallop;
-    const paw = vc.copy(L.paw);
+    const paw = t.paw[k].copy(L.paw);
     paw.x += dx * f.stride * f.amp;
     paw.y += dy * f.amp + air;
     // 跳到空中：前腳往上收到胸前、後腳往後上方收
@@ -516,15 +698,134 @@ export function solvePose(s: Skel, f: Frame, out: Solved): Solved {
     // 腳掌的角度：跨步時腳尖往後垂；後腳坐下時整個腳掌平貼地板、往前伸
     let pitch = -0.55 * swing * f.amp - 0.35 * Math.min(1, air / 0.08) - 0.7 * f.tuck;
     if (!L.front) {
-      pitch += 1.15 * f.sit;
+      pitch += flatOf(L) * 0.85 * f.sit;
       paw.x += (px + 0.17 - L.paw.x) * f.sit;
-      paw.y += 0.012 * f.sit;
+      paw.y += s.sitPawY * f.sit;
     }
-    q[b + 2].setFromAxisAngle(AZ, pitch);
-    const ankle = vd.copy(L.paw).sub(L.ankle).applyQuaternion(q[b + 2]).negate().add(paw);
+    const foot = t.foot[k].setFromAxisAngle(AZ, pitch);
+    const hip = FK[L.bone];
+    if (!L.front) {
+      // 伸懶腰：一隻後腳往後上方抬、伸直，腳尖朝下
+      const kick = f.kick * (1 - f.sit);
+      if (kick > 0 && k === (f.pawSide >= 0 ? 2 : 3)) {
+        paw.x -= 0.1 * kick;
+        paw.y += 0.07 * kick;
+        foot.slerp(qb.setFromAxisAngle(AZ, -0.8), kick);
+      }
+      // 抓癢：後腳往前上方伸到脖子那一側（搆得到多遠就伸多遠），快速上下抓
+      if (scr > 0 && (Math.sign(L.hip.z) || 1) === zs) {
+        vd.copy(FK[NECK]).sub(hip).setZ(0).normalize();
+        const len = (L.l1 + L.l2) * 0.86 + L.paw.distanceTo(L.ankle) * 0.7;
+        const w = Math.sin(f.scratchW);
+        ve.copy(hip).addScaledVector(vd, len).add(va.set(0.012 * w, 0.03 * w, 0));
+        ve.z = zs * (s.halfW + 0.02); // 貼著身體側面，不穿進身體
+        paw.lerp(ve, scr);
+        foot.slerp(qb.setFromAxisAngle(AZ, Math.atan2(vd.y, vd.x) + flatOf(L)), scr);
+      }
+      continue;
+    }
+    // 伸懶腰：前腳往前平放在地上
+    if (bow > 0) { paw.lerp(forearmFlat(L, hip, s.lieY[k], vd), bow); foot.slerp(qb.setFromAxisAngle(AZ, flatOf(L) * 0.9), bow); }
+    // 拜託：前腳收在胸前
+    if (beg > 0) { paw.lerp(vd.set(hip.x + 0.07, hip.y - (L.l1 + L.l2) * 0.45, hip.z * 0.8), beg); foot.slerp(qb.setFromAxisAngle(AZ, -0.8), beg); }
+    // 握手：一隻前腳往前舉
+    const raise = f.paw * (k === (f.pawSide >= 0 ? 0 : 1) ? 1 : 0);
+    if (raise > 0) {
+      const r = (L.l1 + L.l2) * 0.9, a = f.sit > 0.5 ? -0.35 : -0.75;
+      paw.lerp(vd.set(hip.x + r * Math.cos(a), hip.y + r * Math.sin(a), hip.z), raise);
+      foot.slerp(qb.setFromAxisAngle(AZ, 0.6), raise);
+    }
+  }
+}
+
+/** 躺著：rho = 0 趴著、π/2 側躺、π 翻肚；繼續轉就是翻滾。 */
+function liePose(s: Skel, f: Frame, t: Target, rho: number) {
+  const { rest, legs } = s;
+  const q = t.q;
+  const P0 = rest[PELVIS], S0 = s.shoulder;
+  const D = Math.hypot(S0.x - P0.x, S0.y - P0.y), a0 = Math.atan2(S0.y - P0.y, S0.x - P0.x);
+  // 趴著：屁股留在坐下的位置，身體放低到肚子貼地，前腳往前滑出去
+  const th = Math.asin(clamp((s.downSy - s.downPy) / D, -1, 1)) - a0;
+  rotY(q[PELVIS], -0.5 * f.bend).multiply(qa.setFromAxisAngle(AZ, th));
+  q[SPINE].setFromAxisAngle(AZ, th);
+  rotY(q[CHEST], 0.5 * f.bend).multiply(qa.setFromAxisAngle(AZ, th + 0.015 * Math.sin(f.breath)));
+  t.pelvis.set(s.sitPx, s.downPy, P0.z);
+  const r = ((rho % TAU) + TAU) % TAU;
+  headOf(s, f, q, th, 0.22 * (1 - f.sleep) * Math.max(0, Math.cos(r)) - s.bellyNeck * Math.max(0, -Math.cos(r)));
+  tailOf(f, q, th, s.tailDroop * 0.95 + 0.25 * f.tailUp); // 尾巴平放在地上
+  bodyFK(s, t, FK);
+  for (let k = 0; k < 4; k++) {
+    const L = legs[k], hip = FK[L.bone];
+    if (L.front) { forearmFlat(L, hip, s.lieY[k], t.paw[k]); t.foot[k].setFromAxisAngle(AZ, flatOf(L) * 0.75); }
+    else { t.paw[k].set(hip.x + (L.l1 + L.l2) * 0.15, s.lieY[k], hip.z * 1.2); t.foot[k].setFromAxisAngle(AZ, flatOf(L) * 0.95); }
+  }
+  if (r < 1e-4 && f.curl < 1e-4) return;
+
+  // 側躺、翻肚、翻滾：整個身體沿前後的軸轉，身體中線的高度照轉到哪一面著地
+  const re = r > Math.PI ? r - TAU : r; // -π ~ π
+  const dir = f.sideDir >= 0 ? 1 : -1;
+  const c = Math.cos(r), sn = Math.sin(r);
+  const pivotY = (FK[PELVIS].y + (FK[legs[0].bone].y + FK[legs[1].bone].y) / 2) / 2;
+  // 身體的橫切面當成橢圓：轉到哪一面著地，中線就離地多高（側躺是半個寬度、翻肚是背的厚度）
+  const h = Math.hypot(s.halfW * sn, (c >= 0 ? pivotY : s.halfH) * c);
+  qc.setFromAxisAngle(AX, dir * re);
+  for (const i of [PELVIS, SPINE, CHEST, TAIL, TAIL + 1, TAIL + 2]) q[i].premultiply(qc);
+  // 醒著的時候頭盡量抬正，睡著了才整顆頭貼地
+  const keep = 0.72 * Math.sin(re) * (1 - f.sleep);
+  const drop = s.sleepNeck * f.sleep * Math.abs(sn) * Math.sign(re);
+  q[NECK].premultiply(qa.setFromAxisAngle(AX, dir * (re - keep * 0.5 + drop * 0.5)));
+  q[HEAD].premultiply(qa.setFromAxisAngle(AX, dir * (re - keep + drop)));
+  va.set(0, t.pelvis.y - pivotY, t.pelvis.z).applyQuaternion(qc);
+  t.pelvis.set(t.pelvis.x, h + va.y, va.z);
+  bodyFK(s, t, FK);
+  // 腳跟著身體一起轉、稍微彎起來放鬆；翻肚時收得更多
+  const wRel = smooth(0.1, 1.1, Math.abs(re)); // 身體還沒翻過去時腳照樣平放在地上
+  // 腳放鬆：膝蓋、手肘微彎，前腳稍微往前、後腳稍微往後；側躺時上面那兩條腳會往下垂
+  const relax = 0.2 + 0.14 * Math.abs(sn) + 0.18 * Math.max(0, -c) + 0.25 * f.curl;
+  const droop = Math.abs(sn) * (1 - f.curl) * (0.3 + 0.15 * f.sleep);
+  for (let k = 0; k < 4; k++) {
+    const L = legs[k], parent = L.front ? CHEST : PELVIS;
+    vb.copy(L.paw).sub(L.hip).multiplyScalar(1 - relax);
+    vb.x += (L.front ? 0.07 : -0.06) * (1 + relax);
+    vb.applyQuaternion(q[parent]).add(FK[L.bone]);
+    vb.y -= droop * Math.max(0, vb.y - s.lieY[k] * 0.6);
+    t.paw[k].lerp(vb, wRel);
+    t.paw[k].y = Math.max(t.paw[k].y, s.lieY[k] * 0.6); // 腳掌不會穿進地板
+    qb.copy(q[parent]).multiply(qa.setFromAxisAngle(AZ, (L.front ? 0.5 : 0.6) * (0.4 + relax)));
+    t.foot[k].slerp(qb, wRel);
+  }
+}
+
+/** a 往 b 靠 w 的比例（位置線性內插、旋轉球面內插）。 */
+function mix(a: Target, b: Target, w: number) {
+  a.pelvis.lerp(b.pelvis, w);
+  for (let i = 0; i < LEG; i++) a.q[i].slerp(b.q[i], w);
+  for (let k = 0; k < 4; k++) { a.paw[k].lerp(b.paw[k], w); a.foot[k].slerp(b.foot[k], w); }
+}
+
+/** 由姿勢參數算出每根骨頭的位置和旋轉（相對站姿）。 */
+export function solvePose(s: Skel, f: Frame, out: Solved): Solved {
+  const { pos: p, q } = out;
+  basePose(s, f, TB);
+  const lie = f.down + f.side + f.belly;
+  if (lie > 1e-4) {
+    const rho = (Math.PI / 2 * f.side + Math.PI * f.belly) / lie + f.over;
+    liePose(s, f, TL, rho);
+    mix(TB, TL, Math.min(1, lie));
+  }
+  for (let i = 0; i < LEG; i++) q[i].copy(TB.q[i]);
+  bodyFK(s, TB, p);
+  // 腿：已知髖和腳掌，反推膝蓋；大腿、小腿的旋轉跟著上一節轉，身體側躺、翻肚時腳不會扭成麻花
+  for (let k = 0; k < 4; k++) {
+    const L = s.legs[k], b = L.bone, parent = L.front ? CHEST : PELVIS;
+    const hip = p[b];
+    q[b + 2].copy(TB.foot[k]);
+    const ankle = vd.copy(L.paw).sub(L.ankle).applyQuaternion(q[b + 2]).negate().add(TB.paw[k]);
     solveKnee(hip, ankle, L.l1, L.l2, L.pole, p[b + 1], p[b + 2]);
-    q[b].setFromUnitVectors(L.d1, ve.copy(p[b + 1]).sub(hip).normalize());
-    q[b + 1].setFromUnitVectors(L.d2, ve.copy(p[b + 2]).sub(p[b + 1]).normalize());
+    ve.copy(p[b + 1]).sub(hip).normalize().applyQuaternion(qi.copy(q[parent]).invert());
+    q[b].copy(q[parent]).multiply(qa.setFromUnitVectors(L.d1, ve));
+    ve.copy(p[b + 2]).sub(p[b + 1]).normalize().applyQuaternion(qi.copy(q[b]).invert());
+    q[b + 1].copy(q[b]).multiply(qa.setFromUnitVectors(L.d2, ve));
   }
   return out;
 }

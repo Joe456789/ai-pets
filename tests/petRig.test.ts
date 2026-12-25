@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { newAnim, spring, stepAnim, triggerAct } from "@/lib/petAnim";
-import { analyzeRig, copyNearestSkin, normalizeRig } from "@/lib/petRig";
+import { analyzeRig, bindPart, copyNearestSkin, normalizeRig } from "@/lib/petRig";
 import { REGIONS } from "@/lib/furRegions";
 import { regionWeights } from "@/lib/petRecolor";
 import { BONES, buildSkeleton, newSolved, pawPosition, restFrame, solvePose } from "@/lib/petSkeleton";
@@ -129,6 +129,31 @@ describe("自動骨架", () => {
     const skel = buildSkeleton(pos, rig, null);
     const sk = copyNearestSkin(pos, skel.skinIndex, skel.skinWeight, eye);
     expect(Array.from(sk.skinIndex)).toEqual(Array.from(skel.skinIndex.slice(0, 4)));
+  });
+
+  it("零件一塊一塊綁：小塊整塊跟著貼著的那一點；沒碰到身體的拿掉不畫", () => {
+    const { pos } = dog();
+    const { flipped } = normalizeRig(pos);
+    const skel = buildSkeleton(pos, analyzeRig(pos, flipped), null);
+    // 找頭最前面的點當鬍鬚根部
+    let root = 0;
+    for (let i = 0; i < pos.length / 3; i++) if (pos[i * 3] > pos[root * 3]) root = i;
+    const [rx, ry, rz] = [pos[root * 3], pos[root * 3 + 1], pos[root * 3 + 2]];
+    // 一根鬍鬚：從嘴邊往後下方拉到脖子旁邊（尾端離脖子比離嘴近）；另一塊在很遠的地方
+    const part = new Float32Array([
+      rx, ry, rz, rx - 0.3, ry - 0.25, rz + 0.2, rx - 0.3, ry - 0.24, rz + 0.2,
+      5, 5, 5, 5.1, 5, 5, 5, 5.1, 5,
+    ]);
+    const sk = bindPart(pos, skel.skinIndex, skel.skinWeight, part, [0, 1, 2, 3, 4, 5], 0.08, 0.6);
+    for (let i = 0; i < 3; i++) for (let k = 0; k < 4; k++) {
+      expect(sk.skinIndex[i * 4 + k]).toBe(skel.skinIndex[root * 4 + k]);
+      expect(sk.skinWeight[i * 4 + k]).toBeCloseTo(skel.skinWeight[root * 4 + k], 6);
+    }
+    expect(sk.dropped).toBe(3);
+    expect(Array.from(sk.index ?? [])).toEqual([0, 1, 2]);
+    // 很大的一塊照舊逐點照抄最近的身體點
+    const big = bindPart(pos, skel.skinIndex, skel.skinWeight, part, [0, 1, 2, 3, 4, 5], 0.08, 0.1);
+    expect(Array.from(big.skinIndex.slice(4, 8))).toEqual(Array.from(copyNearestSkin(pos, skel.skinIndex, skel.skinWeight, part.slice(3, 6)).skinIndex));
   });
 });
 

@@ -83,6 +83,62 @@ export function copyNearestSkin(body: Float32Array, idx: ArrayLike<number>, w: A
   return { skinIndex: pi, skinWeight: pw };
 }
 
+/**
+ * 零件（眼睛、鬍鬚…）不另外綁骨頭，照抄身體的蒙皮。一塊一塊（三角形連在一起的一片）分開處理：
+ * - 小塊的整塊照抄它最貼近身體那一點的蒙皮：眼睛整顆跟著頭、鬍鬚整根跟著嘴。逐點照抄的話，鬍鬚尖端可能離臉頰、脖子比較近，頭一轉就被扯開。
+ * - 大塊的（例如另外一塊的尾巴）照舊逐點照抄最近的身體點。
+ * - 完全沒碰到身體的（模型裡放錯位置的零件、減面留下的碎點）不畫：平常在畫面外看不到，頭一轉卻會被甩進畫面裡。
+ * gap：離身體多遠算沒碰到；big：多大算大塊（都用身體的單位）。
+ * 回傳的 index 是留下來的三角形（null 表示全部留下），dropped 是拿掉幾個點。
+ */
+export function bindPart(body: Float32Array, idx: ArrayLike<number>, w: ArrayLike<number>, part: Float32Array, index: ArrayLike<number> | null, gap: number, big: number) {
+  const n = part.length / 3, nb = body.length / 3;
+  const near = new Int32Array(n), dist = new Float32Array(n);
+  // shortcut: 逐點暴力找最近點（零件幾千點×身體幾萬點約 0.1 秒），零件很大時再改用空間格子
+  for (let i = 0; i < n; i++) {
+    const x = part[i * 3], y = part[i * 3 + 1], z = part[i * 3 + 2];
+    let best = 0, bd = Infinity;
+    for (let j = 0; j < nb; j++) {
+      const dx = body[j * 3] - x, dy = body[j * 3 + 1] - y, dz = body[j * 3 + 2] - z, d = dx * dx + dy * dy + dz * dz;
+      if (d < bd) { bd = d; best = j; }
+    }
+    near[i] = best;
+    dist[i] = Math.sqrt(bd);
+  }
+  // 三角形連在一起的點歸成同一塊
+  const root = Int32Array.from({ length: n }, (_, i) => i);
+  const find = (a: number) => { while (root[a] !== a) { root[a] = root[root[a]]; a = root[a]; } return a; };
+  const tri = index ?? Int32Array.from({ length: n - (n % 3) }, (_, i) => i);
+  for (let t = 0; t + 2 < tri.length; t += 3) {
+    const a = find(tri[t]);
+    root[find(tri[t + 1])] = a;
+    root[find(tri[t + 2])] = a;
+  }
+  // 每一塊：最貼近身體的點、範圍
+  const anchor = new Int32Array(n).fill(-1), lo = new Float32Array(n * 3).fill(Infinity), hi = new Float32Array(n * 3).fill(-Infinity);
+  for (let i = 0; i < n; i++) {
+    const r = find(i);
+    if (anchor[r] < 0 || dist[i] < dist[anchor[r]]) anchor[r] = i;
+    for (let k = 0; k < 3; k++) { lo[r * 3 + k] = Math.min(lo[r * 3 + k], part[i * 3 + k]); hi[r * 3 + k] = Math.max(hi[r * 3 + k], part[i * 3 + k]); }
+  }
+  const pi = new Uint16Array(n * 4), pw = new Float32Array(n * 4), drop = new Uint8Array(n);
+  let dropped = 0;
+  for (let i = 0; i < n; i++) {
+    const r = find(i), a = anchor[r];
+    if (dist[a] > gap) { drop[i] = 1; dropped++; }
+    const size = Math.hypot(hi[r * 3] - lo[r * 3], hi[r * 3 + 1] - lo[r * 3 + 1], hi[r * 3 + 2] - lo[r * 3 + 2]);
+    const src = size < big ? near[a] : near[i];
+    for (let k = 0; k < 4; k++) { pi[i * 4 + k] = idx[src * 4 + k]; pw[i * 4 + k] = w[src * 4 + k]; }
+  }
+  let kept: Uint32Array | null = null;
+  if (dropped) {
+    const out: number[] = [];
+    for (let t = 0; t + 2 < tri.length; t += 3) if (!drop[tri[t]]) out.push(tri[t], tri[t + 1], tri[t + 2]);
+    kept = Uint32Array.from(out);
+  }
+  return { skinIndex: pi, skinWeight: pw, index: kept, dropped };
+}
+
 /** pos 必須已經 normalizeRig 過。 */
 export function analyzeRig(pos: Float32Array, flipped = false): RigInfo {
   const n = pos.length / 3;
