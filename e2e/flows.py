@@ -151,6 +151,64 @@ def f_record_blank(page: Page):
     expect(rec).to_contain_text("測試動物醫院")
 
 
+@flow("看診摘要：紀錄和用藥整理成一頁，想問醫生的事會留著")
+def f_visit(page: Page):
+    pid = pet_id(page, PET)
+    page.goto(BASE + f"/pets/{pid}/records")
+    page.get_by_role("link", name="看診摘要", exact=True).click()
+    page.wait_for_url(re.compile(r"/visit$"))
+    expect(page.get_by_role("heading", name=f"{PET}的看診摘要")).to_be_visible()
+    expect(page.locator(".visit-entry")).to_have_count(2)
+    expect(page.locator(".visit-entry", has_text="疫苗（三合一）")).to_contain_text("2026/12/20")
+    expect(page.locator(".visit-list")).to_contain_text("心絲蟲預防藥：每月一次")
+    expect(page.get_by_role("button", name="列印或存成 PDF")).to_be_visible()
+    note = page.get_by_label(re.compile("這次想問醫生的事"))
+    note.fill("最近比較常抓耳朵")
+    page.reload()
+    expect(page.get_by_label(re.compile("這次想問醫生的事"))).to_have_value("最近比較常抓耳朵")
+    shot(page, "visit")
+
+
+@flow("照顧日曆加到手機行事曆：訂閱網址、內容、重新產生後舊的失效")
+def f_calendar(page: Page):
+    page.goto(BASE + "/care")
+    # 先幫測試毛孩加一個照顧項目，行事曆裡才看得到
+    which = page.get_by_label("哪一隻")  # 只有一隻毛孩時不會出現
+    if which.count():
+        which.select_option(label=PET)
+    page.get_by_label("項目名稱").fill("測試驅蟲")
+    page.get_by_label("上次做的日期").fill("2026-12-01")
+    page.get_by_role("button", name="加入", exact=True).click()
+    expect(page.get_by_text(f"已加入：{PET}的測試驅蟲")).to_be_visible()
+    gen = page.get_by_role("button", name="產生我的行事曆網址")
+    if gen.count():
+        gen.click()
+    link = page.get_by_role("link", name="打開訂閱頁")
+    expect(link).to_be_visible()
+    href = link.get_attribute("href") or ""
+    assert re.fullmatch(r"/cal/[\w-]{22}\?openExternalBrowser=1", href), href
+    page.goto(BASE + href)
+    expect(page.get_by_role("heading", name="加到手機行事曆")).to_be_visible()
+    webcal = page.get_by_role("link", name="訂閱行事曆").get_attribute("href") or ""
+    assert webcal.startswith("webcal://") and webcal.endswith(".ics"), webcal
+    feed = page.locator("input.copy-field").input_value()
+    r = page.request.get(feed)
+    assert r.status == 200 and "text/calendar" in r.headers.get("content-type", ""), (r.status, r.headers)
+    ics = r.text().replace("\r\n ", "")
+    assert f"SUMMARY:{PET}：測試驅蟲" in ics and "DTSTART;VALUE=DATE:20270101" in ics, ics[:600]
+    shot(page, "calendar-subscribe")
+    # 不小心傳出去：重新產生，舊的馬上失效
+    page.goto(BASE + "/care")
+    page.once("dialog", lambda d: d.accept())
+    page.get_by_role("button", name=re.compile("重新產生網址")).click()
+    expect(page.get_by_text("已經換成新的網址")).to_be_visible()
+    new_href = page.get_by_role("link", name="打開訂閱頁").get_attribute("href") or ""
+    assert new_href != href, new_href
+    assert page.request.get(feed).status == 404
+    token = re.search(r"/cal/([\w-]+)", new_href).group(1)
+    assert page.request.get(f"{BASE}/api/cal/{token}.ics").status == 200
+
+
 @flow("家人共同照顧：邀請、加入、看得到、移除")
 def f_family(page: Page):
     page.goto(BASE + "/family")
@@ -170,6 +228,12 @@ def f_family(page: Page):
         expect(fp.get_by_text(PET, exact=True)).to_be_visible()
         fam_url = fp.url
         shot(fp, "family-view")
+        # 家人帶牠去看醫生：打得開看診摘要
+        fp.locator("section.card", has=fp.get_by_text(PET, exact=True)).get_by_role("link", name=re.compile("看診摘要")).click()
+        fp.wait_for_url(re.compile(r"/visit\?f=[\w-]+$"))
+        expect(fp.get_by_role("heading", name=f"{PET}的看診摘要")).to_be_visible()
+        expect(fp.locator(".visit-entry", has_text="疫苗（三合一）")).to_be_visible()
+        visit_url = fp.url
         # 同一個連結再打開：已經加入，直接帶過去
         fp.goto(url)
         expect(fp.get_by_text("你已經在一起照顧了")).to_be_visible()
@@ -184,6 +248,8 @@ def f_family(page: Page):
         item.get_by_role("button", name="移除").click()
         expect(page.locator(".item", has_text="本機測試家人")).to_have_count(0)
         fp.goto(fam_url)
+        expect(fp.get_by_role("heading", name="找不到這個頁面")).to_be_visible()
+        fp.goto(visit_url)
         expect(fp.get_by_role("heading", name="找不到這個頁面")).to_be_visible()
         # 清掉第二個測試帳號
         fp.goto(BASE + "/me")

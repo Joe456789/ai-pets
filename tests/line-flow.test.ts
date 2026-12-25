@@ -28,6 +28,7 @@ import { getDb } from "@/lib/db";
 import { resetFileDb } from "@/lib/db/file";
 import { addMonths } from "@/lib/care";
 import { lessonById, quizOf } from "@/lib/lessons";
+import { acceptInvite, createInvite } from "@/lib/family";
 import { handleLineEvents, sendLessons, sendReminders, type LineEvent } from "@/lib/line/handler";
 import { scopeOf } from "@/lib/media";
 import * as repo from "@/lib/repo";
@@ -128,6 +129,22 @@ describe("LINE 飼主流程", () => {
     expect(lastText()).toContain("/plans");
     await say("我想放棄牠，不想再承諾了");
     expect(lastText()).toContain("謝謝你願意說出來");
+  });
+
+  it("打「看診摘要」：自己的毛孩和一起照顧的毛孩各一張卡；沒有毛孩就先請他新增", async () => {
+    await say("看診摘要");
+    expect(lastText()).toContain("先在「我的毛孩」新增毛孩");
+    const mine = await repo.savePet(U, { name: "麻糬", kind: "狗" });
+    const OTHER = "U" + "f".repeat(32);
+    const theirs = await repo.savePet(OTHER, { name: "小橘", kind: "貓" });
+    const inv = await createInvite(OTHER, "姊姊");
+    const fam = await acceptInvite(inv.id, U, "測試飼主");
+    if (!fam.ok) throw new Error(fam.error);
+    await say("可以給醫生看的那個");
+    const t = lastText();
+    expect(t).toContain(`/pets/${mine.id}/visit`);
+    expect(t).toContain(`/pets/${theirs.id}/visit?f=${fam.family.id}`);
+    expect(t).toContain("小橘的看診摘要");
   });
 
   it("沒選毛孩直接傳照片，會提示先按拍醫療單據", async () => {
