@@ -21,7 +21,7 @@ function labelOf(c: Slot): string {
 }
 const isSide = (c: AngleCheck | null | undefined) => Boolean(c?.animal && c.standing && c.angle === "側面");
 
-type PetOpt = { id: string; name: string };
+type PetOpt = { id: string; name: string; alive?: boolean };
 
 export function MemorialForm({ pets, initial, keeps = [] }: { pets: PetOpt[]; initial?: string; keeps?: string[] }) {
   const router = useRouter();
@@ -34,6 +34,10 @@ export function MemorialForm({ pets, initial, keeps = [] }: { pets: PetOpt[]; in
   const [pending, start] = useTransition();
   const [useKeep, setUseKeep] = useState(true);
   const fromKeep = useKeep && keeps.includes(petId);
+  // 選到還在世的毛孩：建立紀念會把牠標成「已離開」，一定要先確認，避免按錯
+  const chosen = pets.find((p) => p.id === petId);
+  const [goneFor, setGoneFor] = useState("");
+  const needConfirm = Boolean(chosen?.alive) && goneFor !== petId;
 
   const files = shots.map((x) => x.file);
   useEffect(() => {
@@ -98,6 +102,7 @@ export function MemorialForm({ pets, initial, keeps = [] }: { pets: PetOpt[]; in
     const form = new FormData();
     form.set("petId", petId);
     form.set("memories", memories);
+    if (chosen?.alive) form.set("confirmPassed", "1");
     if (fromKeep) form.set("fromKeepsake", "1");
     else {
       const send = withDrawn(sendFiles, plan.sides, choice, KEEPSAKE_MAX);
@@ -115,8 +120,17 @@ export function MemorialForm({ pets, initial, keeps = [] }: { pets: PetOpt[]; in
   return (
     <div className="card stack">
       <label className="field">為哪一隻建立紀念
-        <select value={petId} onChange={(e) => setPetId(e.target.value)}>{pets.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+        <select value={petId} onChange={(e) => setPetId(e.target.value)}>{pets.map((p) => <option key={p.id} value={p.id}>{p.name}{p.alive ? "（在世）" : ""}</option>)}</select>
       </label>
+
+      {chosen?.alive && (
+        <div className="notice stack" style={{ gap: 8 }}>
+          <span>{chosen.name}還在身邊嗎？建立紀念會把{chosen.name}標成「已離開」，照顧日曆和還沒送出的提醒都會取消。</span>
+          <span>牠還在的話，請改用「幫牠留下 3D」：一樣可以轉著看、打開鏡頭陪你，不會改動任何資料。</span>
+          <div className="row" style={{ gap: 8 }}><a className="btn small primary" href={`/pets/${chosen.id}/keep`}>幫{chosen.name}留下 3D</a></div>
+          <label className="check"><input type="checkbox" checked={goneFor === petId} onChange={(e) => setGoneFor(e.target.checked ? petId : "")} />{chosen.name}已經離開了，我要為牠建立紀念</label>
+        </div>
+      )}
 
       {keeps.includes(petId) && (
         <div className="field">
@@ -174,12 +188,12 @@ export function MemorialForm({ pets, initial, keeps = [] }: { pets: PetOpt[]; in
         <textarea value={memories} maxLength={1200} onChange={(e) => setMemories(e.target.value)} placeholder="牠最喜歡做什麼？你們之間有什麼小習慣？AI 可以依這些替牠寫一段紀念文，你確認後才會顯示。" />
       </label>
 
-      {error && <p className="error-box">{error}</p>}
+      {error && <p className="error-box" role="alert">{error}</p>}
       {!fromKeep && !busy && plan.order.length > 0 && (
         <DrawnSide key={sendKey} petId={petId} name={pets.find((p) => p.id === petId)?.name ?? "牠"} photos={sendFiles} onChoice={(c) => setDraw({ key: sendKey, choice: c })} />
       )}
       {!fromKeep && <ShapeWarning text={shape.warning} busy={pending} onAccept={() => { shape.accept(); submit(true); }} />}
-      <button className="btn primary" disabled={pending || (!fromKeep && (!plan.order.length || busy || !choice)) || !petId} onClick={() => submit()}>{pending ? "檢查照片、上傳中…" : fromKeep ? "建立紀念" : busy ? "AI 正在看照片…" : !choice ? "先選要不要用 AI 畫的圖" : "開始製作 3D 紀念"}</button>
+      <button className="btn primary" disabled={pending || needConfirm || (!fromKeep && (!plan.order.length || busy || !choice)) || !petId} onClick={() => submit()}>{pending ? "檢查照片、上傳中…" : fromKeep ? "建立紀念" : busy ? "AI 正在看照片…" : !choice ? "先選要不要用 AI 畫的圖" : "開始製作 3D 紀念"}</button>
       {!fromKeep && <p className="tiny">照片會送到我們的 3D 工作站重建模型，通常幾分鐘到幾小時內完成，完成後用 LINE 通知你。照片只用來做這個紀念。</p>}
     </div>
   );

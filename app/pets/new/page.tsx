@@ -3,6 +3,8 @@ import { PetForm } from "@/components/PetForm";
 import { PageHead } from "@/components/ui";
 import { currentUid } from "@/lib/auth";
 
+export const metadata = { title: "新增毛孩" };
+
 export const dynamic = "force-dynamic";
 
 export default async function NewPet() {

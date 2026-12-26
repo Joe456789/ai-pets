@@ -22,8 +22,10 @@ export function fmtDateTime(iso: string) {
   return `${day.slice(5).replace("-", "/")} ${hm}`;
 }
 
+/** 今年的只寫月/日（12/22）；去年以前的加上年份（2025/11/22），才不會看成今年。 */
 export function fmtDate(iso: string) {
-  return taipeiDate(iso).slice(5).replace("-", "/");
+  const d = taipeiDate(iso);
+  return d.slice(0, 4) === taipeiDate().slice(0, 4) ? d.slice(5).replace("-", "/") : d.replaceAll("-", "/");
 }
 
 export function fmtToday() {

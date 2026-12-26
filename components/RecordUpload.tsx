@@ -2,6 +2,8 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { addRecordAction, confirmReceiptAction, readReceiptAction, type ReceiptPreview } from "@/app/actions";
+import { callAction } from "@/lib/callAction";
+import { taipeiToday } from "@/lib/clientDate";
 import { shrinkImage } from "@/lib/clientImage";
 import { recordToFields, type RecordFields } from "@/lib/records";
 
@@ -9,18 +11,18 @@ const fmt = (d: string) => (d ? d.replaceAll("-", "/") : "看不清楚");
 const EMPTY: RecordFields = { visitDate: "", clinic: "", items: "", meds: "", followUp: "", total: "" };
 
 /** 自己填或修改紀錄的欄位。項目和藥品一行一個。 */
-function Fields({ value, onChange }: { value: RecordFields; onChange: (v: RecordFields) => void }) {
+export function RecordFieldsForm({ value, onChange }: { value: RecordFields; onChange: (v: RecordFields) => void }) {
   const set = (k: keyof RecordFields) => (e: { target: { value: string } }) => onChange({ ...value, [k]: e.target.value });
   return (
     <div className="stack" style={{ gap: 10 }}>
       <div className="row" style={{ gap: 10, alignItems: "flex-start" }}>
-        <label className="field grow">看診日期<input type="date" value={value.visitDate} onChange={set("visitDate")} /></label>
+        <label className="field grow">看診日期<input type="date" value={value.visitDate} max={taipeiToday()} onChange={set("visitDate")} /></label>
         <label className="field grow">金額（元）<input inputMode="numeric" value={value.total} maxLength={9} onChange={set("total")} placeholder="例如 1200" /></label>
       </div>
       <label className="field">醫院<input value={value.clinic} maxLength={40} onChange={set("clinic")} placeholder="例如：○○動物醫院" /></label>
       <label className="field">項目（一行一個）<textarea rows={3} value={value.items} onChange={set("items")} placeholder={"例如：\n疫苗（三合一）\n健康檢查"} /></label>
       <label className="field">藥品（一行一個，「藥名：用法」）<textarea rows={2} value={value.meds} onChange={set("meds")} placeholder="例如：心絲蟲預防藥：每月一次" /></label>
-      <label className="field">回診日期（選填，前一天用 LINE 提醒你）<input type="date" value={value.followUp} onChange={set("followUp")} /></label>
+      <label className="field">回診日期（選填，前一天用 LINE 提醒你）<input type="date" value={value.followUp} min={value.visitDate || undefined} onChange={set("followUp")} /></label>
     </div>
   );
 }
@@ -50,7 +52,7 @@ export function RecordUpload({ petId, petName }: { petId: string; petName: strin
       const form = new FormData();
       form.set("petId", petId);
       form.set("photo", await shrinkImage(file));
-      const r = await readReceiptAction(form);
+      const r = await callAction(() => readReceiptAction(form));
       setBusy("");
       if (!r.ok) { setError(r.error); return; }
       setPreview(r.data);
@@ -66,7 +68,7 @@ export function RecordUpload({ petId, petName }: { petId: string; petName: strin
     setBusy("save");
     setError("");
     start(async () => {
-      const r = await confirmReceiptAction(preview.token, keep, keep && editing ? fields : undefined);
+      const r = await callAction(() => confirmReceiptAction(preview.token, keep, keep && editing ? fields : undefined));
       setBusy("");
       if (!r.ok) { setError(r.error); if (!keep) setPreview(null); return; }
       if (keep) done(); else { setPreview(null); setEditing(false); }
@@ -77,7 +79,7 @@ export function RecordUpload({ petId, petName }: { petId: string; petName: strin
     setBusy("save");
     setError("");
     start(async () => {
-      const r = await addRecordAction(petId, fields);
+      const r = await callAction(() => addRecordAction(petId, fields));
       setBusy("");
       if (!r.ok) { setError(r.error); return; }
       done();
@@ -102,7 +104,7 @@ export function RecordUpload({ petId, petName }: { petId: string; petName: strin
           </div>
           {busy === "read" && <p className="notice">正在照原文整理{petName}的單據，大約 10～20 秒。</p>}
           {saved && <p className="ok-box">已經存到下面的紀錄了。{"　"}<button className="linkish" onClick={pick}>再拍一張</button></p>}
-          {error && <p className="error-box">{error}</p>}
+          {error && <p className="error-box" role="alert">{error}</p>}
           <p className="tiny">沒有單據？<button className="linkish" onClick={() => { setError(""); setSaved(false); setFields(EMPTY); setBlank(true); }}>不拍照，自己填一筆</button></p>
         </>
       )}
@@ -110,8 +112,8 @@ export function RecordUpload({ petId, petName }: { petId: string; petName: strin
       {blank && (
         <>
           <h2 style={{ margin: 0 }}>自己填一筆紀錄</h2>
-          <Fields value={fields} onChange={setFields} />
-          {error && <p className="error-box">{error}</p>}
+          <RecordFieldsForm value={fields} onChange={setFields} />
+          {error && <p className="error-box" role="alert">{error}</p>}
           <div className="row">
             <button className="btn primary" disabled={busy !== ""} onClick={saveBlank}>{busy === "save" ? "存檔中…" : "存檔"}</button>
             <button className="btn" disabled={busy !== ""} onClick={() => { setBlank(false); setError(""); }}>取消</button>
@@ -137,7 +139,7 @@ export function RecordUpload({ petId, petName }: { petId: string; petName: strin
               </dl>
             )}
           </div>
-          {editing && <Fields value={fields} onChange={setFields} />}
+          {editing && <RecordFieldsForm value={fields} onChange={setFields} />}
           {!editing && d.terms.length > 0 && (
             <div className="terms">
               <b className="small">名詞白話說明</b>（一般意思，詳情請問你的獸醫）
@@ -145,7 +147,7 @@ export function RecordUpload({ petId, petName }: { petId: string; petName: strin
             </div>
           )}
           {!editing && <p className="tiny">AI 只照單據上寫的整理，不做判讀。有看錯的地方，可以按「修改」自己改，或「重拍」拍清楚一點。</p>}
-          {error && <p className="error-box">{error}</p>}
+          {error && <p className="error-box" role="alert">{error}</p>}
           <div className="row">
             <button className="btn primary" disabled={busy !== ""} onClick={() => finish(true)}>{busy === "save" ? "存檔中…" : editing ? "存檔" : "確認存檔"}</button>
             {!editing && <button className="btn" disabled={busy !== ""} onClick={() => setEditing(true)}>修改</button>}

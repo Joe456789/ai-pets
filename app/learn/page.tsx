@@ -3,8 +3,10 @@ import { DemoBanner } from "@/components/Gate";
 import { Badge, PageHead } from "@/components/ui";
 import { currentUid } from "@/lib/auth";
 import { doneIds, LESSONS, lessonsFor, nextLesson, STAGES, type Lesson, type Timing } from "@/lib/lessons";
-import { listPets, listProgress } from "@/lib/repo";
+import { getOwner, isDemo, listPets, listProgress } from "@/lib/repo";
 import type { LessonProgress } from "@/lib/types";
+
+export const metadata = { title: "飼主小學堂" };
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +18,7 @@ const SECTIONS: { title: string; list: Lesson[] }[] = [
 /** 飼主小學堂。不用登入也能看全部課程；登入後依毛孩的月齡和季節推薦下一課，並記錄答過的題目。 */
 export default async function LearnPage() {
   const uid = await currentUid();
-  const [pets, progress] = uid ? await Promise.all([listPets(uid), listProgress(uid)]) : [[], []];
+  const [pets, progress, owner] = uid ? await Promise.all([listPets(uid), listProgress(uid), getOwner(uid)]) : [[], [], null];
   const answered = new Map(progress.map((p) => [p.id, p]));
   const done = doneIds(progress);
   const mine = uid ? lessonsFor(pets) : null;
@@ -41,6 +43,7 @@ export default async function LearnPage() {
               <span className="btn small primary">開始</span>
             </Link>
           ) : <p className="small muted">很棒！毛孩長大、換季時會有新的課，也可以回去複習。</p>}
+          {owner?.lessonOff && !isDemo(owner.uid) && <p className="tiny" style={{ margin: 0 }}>你已經關掉 LINE 主動推課，可以在這裡自己挑課看。要重新開啟，到「我的毛孩」最下面的「帳號與隱私」，或在 LINE 打「開啟小學堂」。</p>}
         </section>
       )}
 

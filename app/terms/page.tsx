@@ -2,7 +2,7 @@ import Link from "next/link";
 import { PageHead } from "@/components/ui";
 import { HEALTH_NOTICE } from "@/lib/constants";
 
-export const metadata = { title: "使用條款｜從此有你" };
+export const metadata = { title: "使用條款" };
 
 const UPDATED = "2026-12-25";
 

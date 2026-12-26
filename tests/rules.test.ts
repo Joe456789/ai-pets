@@ -203,6 +203,15 @@ describe("照顧日曆", () => {
     expect(careSuggestions({ kind: "狗", birth: "2016-01" }, now).find((s) => s.kind === "健康檢查")?.everyMonths).toBe(6);
     expect(careSuggestions({ kind: "貓", birth: "2018-01" }, now).find((s) => s.kind === "健康檢查")?.everyMonths).toBe(12);
   });
+  it("一歲以下的疫苗建議是基礎劑（每個月一次），會說打完要改成一年一次", () => {
+    const now = new Date("2026-11-20T00:00:00Z");
+    const v = careSuggestions({ kind: "貓", birth: "2026-08" }, now).find((s) => s.kind === "疫苗")!;
+    expect(v).toMatchObject({ label: "幼年基礎疫苗", everyMonths: 1 });
+    expect(v.hint).toContain("幼貓");
+    expect(v.hint).toContain("12 個月");
+    expect(careSuggestions({ kind: "狗", birth: "2020-01" }, now).find((s) => s.kind === "疫苗")).toMatchObject({ label: "疫苗補強", everyMonths: 12 });
+    expect(careSuggestions({ kind: "狗" }, now).find((s) => s.kind === "疫苗")?.everyMonths).toBe(12);
+  });
 });
 
 describe("飼主小學堂", () => {

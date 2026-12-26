@@ -2,9 +2,10 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { addCareAction } from "@/app/actions";
+import { callAction } from "@/lib/callAction";
 import type { CareKind } from "@/lib/types";
 
-type Suggestion = { kind: CareKind; label: string; everyMonths: number };
+type Suggestion = { kind: CareKind; label: string; everyMonths: number; hint?: string };
 type PetOpt = { id: string; name: string; suggestions: Suggestion[] };
 const KINDS: CareKind[] = ["驅蟲", "疫苗", "健康檢查", "其他"];
 
@@ -28,7 +29,7 @@ export function CareForm({ pets, today }: { pets: PetOpt[]; today: string }) {
     setError("");
     if (!label.trim()) { setError("請填項目名稱"); return; }
     if (!unknown && !lastDone) { setError("請填上次做的日期，或勾「不記得」"); return; }
-    const r = await addCareAction({ petId, kind, label, everyMonths: every, lastDone: unknown ? "" : lastDone });
+    const r = await callAction(() => addCareAction({ petId, kind, label, everyMonths: every, lastDone: unknown ? "" : lastDone }));
     if (!r.ok) { setError(r.error); return; }
     setDone(`已加入：${pet?.name}的${label}`);
     setLabel(""); setLastDone(""); setUnknown(false);
@@ -51,6 +52,7 @@ export function CareForm({ pets, today }: { pets: PetOpt[]; today: string }) {
               <button key={s.label} type="button" className={`chip ${label === s.label ? "on" : ""}`} onClick={() => fill(s)}>{s.label}・每 {s.everyMonths} 個月</button>
             ))}
           </div>
+          {pet.suggestions.find((s) => s.label === label)?.hint && <p className="tiny" style={{ marginTop: 6 }}>{pet.suggestions.find((s) => s.label === label)!.hint}</p>}
         </div>
       )}
       <div className="grid2">
@@ -64,7 +66,7 @@ export function CareForm({ pets, today }: { pets: PetOpt[]; today: string }) {
         </label>
       </div>
       <label className="check"><input type="checkbox" checked={unknown} onChange={(e) => setUnknown(e.target.checked)} />不記得上次是什麼時候（會標成「該做了」，可以先問獸醫）</label>
-      {error && <p className="error-box">{error}</p>}
+      {error && <p className="error-box" role="alert">{error}</p>}
       {done && <p className="ok-box">{done}</p>}
       <button className="btn primary" disabled={pending || !petId} onClick={submit}>{pending ? "加入中…" : "加入"}</button>
       <p className="tiny">間隔是常見的做法，實際請照你的獸醫安排調整，例如有的驅蟲藥是三個月一次。</p>

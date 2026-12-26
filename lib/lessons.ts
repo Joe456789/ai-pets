@@ -20,13 +20,15 @@ export type Lesson = {
   season?: { months: number[]; why: string };
   /** 毛孩已經做過這件事，就不用上這課。 */
   skipIf?: "neutered" | "chipped";
+  /** 讀完可以馬上去做的事：課文裡提到的工具（評估、照顧日曆、承諾書……）。 */
+  action?: { label: string; href: string };
 };
 
 export const STAGES: Stage[] = ["養之前", "幼年", "成年", "老年"];
 
 export const LESSONS: Lesson[] = [
   {
-    id: "before-promise", title: "養牠是十幾年的承諾", stages: ["養之前"], kind: "都適用",
+    id: "before-promise", action: { label: "做一次飼養前評估", href: "/assess" }, title: "養牠是十幾年的承諾", stages: ["養之前"], kind: "都適用",
     points: [
       "貓狗常常活到十幾歲，這段時間你可能會搬家、換工作、結婚或生小孩。",
       "先想好：每一種變動發生時，牠怎麼辦？誰能幫忙？",
@@ -36,7 +38,7 @@ export const LESSONS: Lesson[] = [
     quiz: { q: "決定養之前，最該先確認的是哪一個？", options: ["房東和家人是否同意", "哪個品種最流行", "名字取好了沒"], answer: 0, why: "住處和家人不同意，是很常見的放棄理由，而且養之前就能確認。" },
   },
   {
-    id: "before-adopt", title: "領養之前可以先做的事", stages: ["養之前"], kind: "都適用",
+    id: "before-adopt", action: { label: "看養前準備清單", href: "/prepare" }, title: "領養之前可以先做的事", stages: ["養之前"], kind: "都適用",
     points: [
       "各縣市的公立收容所和民間團體都有開放認養，成犬成貓的個性已經穩定，比較好判斷合不合得來。",
       "可以先去當志工、遛狗或照顧貓，實際體驗每天要花多少時間。",
@@ -45,7 +47,7 @@ export const LESSONS: Lesson[] = [
     quiz: { q: "想知道自己適不適合養，哪個方法最實際？", options: ["先去收容所當志工", "先買好所有用品", "看網路影片就好"], answer: 0, why: "親自照顧過，最能知道每天要花多少時間和力氣。" },
   },
   {
-    id: "young-vaccine", title: "疫苗和驅蟲", stages: ["幼年"], kind: "都適用", months: [0, 4],
+    id: "young-vaccine", action: { label: "加到照顧日曆", href: "/care" }, title: "疫苗和驅蟲", stages: ["幼年"], kind: "都適用", months: [0, 4],
     points: [
       "幼年要打一系列的疫苗，之後再定期補強，詳細時程照獸醫的安排。",
       "寄生蟲預防（體內外、心絲蟲）通常要定期做，間隔依產品和獸醫建議。",
@@ -54,7 +56,7 @@ export const LESSONS: Lesson[] = [
     quiz: { q: "疫苗和驅蟲的時程，應該照什麼安排？", options: ["獸醫的建議", "自己想到再做", "跟朋友家的狗一樣"], answer: 0, why: "時程和地區、生活方式、產品都有關，請照獸醫的安排。" },
   },
   {
-    id: "before-first-week", title: "接回家的第一週", stages: ["養之前", "幼年"], kind: "都適用", months: [0, 3],
+    id: "before-first-week", action: { label: "看養前準備清單", href: "/prepare" }, title: "接回家的第一週", stages: ["養之前", "幼年"], kind: "都適用", months: [0, 3],
     points: [
       "先準備一個安靜的角落：睡窩、水、食物，貓要有貓砂盆，狗要有尿墊。",
       "前幾天先讓牠慢慢熟悉環境，不急著洗澡、帶出門或請很多朋友來看。",
@@ -130,18 +132,18 @@ export const LESSONS: Lesson[] = [
     quiz: { q: "哪一種花對貓特別危險？", options: ["百合", "向日葵", "玫瑰"], answer: 0, why: "百合對貓的毒性很強，少量也可能出事。" },
   },
   {
-    id: "life-change", title: "生活有變動時", stages: ["成年", "老年"], kind: "都適用",
+    id: "life-change", action: { label: "做生活變動檢查", href: "/change" }, title: "生活有變動時", stages: ["成年", "老年"], kind: "都適用",
     points: [
       "要搬家：先找可以養寵物的房子，合約寫清楚，搬完前幾天多陪牠熟悉新環境。",
       "懷孕或家裡要有新生兒：不需要把貓狗送走。貓砂請別人清或戴手套清，寶寶來之前先讓牠熟悉新的聲音和氣味。",
       "要出國或長時間不在家：提早找好信任的照顧者或住宿，把飲食和用藥寫下來。",
       "真的遇到困難時，先找家人朋友、動保團體或獸醫討論，不要一個人扛。",
-      "遇到變動時，可以做一次「生活變動檢查」（在「飼養前評估」頁，或在 LINE 打「我要搬家」這類的話），拿到分階段的準備清單。",
+      "遇到變動時，可以做一次「生活變動檢查」（「我的毛孩」和「飼養前評估」頁都有，也可以在 LINE 打「我要搬家」這類的話），拿到分階段的準備清單。",
     ],
     quiz: { q: "家裡有人懷孕，養貓的人比較好的做法是？", options: ["請別人清貓砂或戴手套清", "一定要把貓送走", "什麼都不用注意"], answer: 0, why: "做好清潔和衛生習慣就好，不需要因為懷孕放棄貓。" },
   },
   {
-    id: "adult-emergency", title: "先準備好緊急時刻", stages: ["幼年", "成年", "老年"], kind: "都適用",
+    id: "adult-emergency", action: { label: "邀請緊急照顧人", href: "/family" }, title: "先準備好緊急時刻", stages: ["幼年", "成年", "老年"], kind: "都適用",
     points: [
       "手機先存好附近 24 小時急診動物醫院的電話和地址。",
       "家裡準備好外出籠或牽繩，緊急時才能馬上出門。",
@@ -151,7 +153,7 @@ export const LESSONS: Lesson[] = [
     quiz: { q: "哪一項最該事先存在手機裡？", options: ["24 小時急診動物醫院的電話", "寵物店的優惠碼", "寵物美容的預約"], answer: 0, why: "真的緊急時沒有時間慢慢找。" },
   },
   {
-    id: "owner-duty", title: "飼主的責任", stages: ["成年", "老年"], kind: "都適用",
+    id: "owner-duty", action: { label: "簽一份飼養承諾書", href: "/promise" }, title: "飼主的責任", stages: ["成年", "老年"], kind: "都適用",
     points: [
       "在台灣棄養寵物是違法的，會被處罰鍰。",
       "帶狗出門要有人陪同、繫好牽繩，大便要清乾淨。",
@@ -161,7 +163,7 @@ export const LESSONS: Lesson[] = [
     quiz: { q: "真的沒辦法繼續養時，應該怎麼做？", options: ["替牠找新家並親自交接", "放到公園讓牠自己生活", "留在空屋裡"], answer: 0, why: "放養就是棄養，牠在外面很難活下去，也違法。" },
   },
   {
-    id: "senior-check", title: "老年的健康檢查", stages: ["老年"], kind: "都適用", months: { 狗: [96, 108], 貓: [120, 132] },
+    id: "senior-check", action: { label: "把健康檢查加到照顧日曆", href: "/care" }, title: "老年的健康檢查", stages: ["老年"], kind: "都適用", months: { 狗: [96, 108], 貓: [120, 132] },
     points: [
       "進入老年後，很多獸醫建議大約每半年做一次健康檢查。",
       "平常留意喝水量、尿量、食慾、體重和睡覺的時間，有變化就記下來。",
@@ -179,7 +181,7 @@ export const LESSONS: Lesson[] = [
     quiz: { q: "老狗散步比較好的方式是？", options: ["短而多次", "一次走很久", "不要再散步了"], answer: 0, why: "適度活動對老狗有幫助，但一次太久容易累，也傷關節。" },
   },
   {
-    id: "senior-goodbye", title: "提早想好的告別", stages: ["老年"], kind: "都適用", months: { 狗: [132, 400], 貓: [156, 400] },
+    id: "senior-goodbye", action: { label: "看看紀念與告別", href: "/memorial" }, title: "提早想好的告別", stages: ["老年"], kind: "都適用", months: { 狗: [132, 400], 貓: [156, 400] },
     points: [
       "和獸醫聊聊牠的生活品質：吃得下嗎？會痛嗎？還喜歡做原本喜歡的事嗎？",
       "安寧照顧和最後的決定，可以提早和獸醫、家人慢慢討論，不用一個人決定。",
@@ -285,7 +287,8 @@ function timingFor(l: Lesson, pet: PetLike, now: Date): Timing | null {
 export function lessonsFor(pets: PetLike[], now = new Date()) {
   const alive = pets.filter((p) => p.status === "在世");
   if (!alive.length) {
-    const why = "還沒有毛孩，先從養之前開始";
+    // 毛孩都離開了的人不要說「還沒有毛孩」
+    const why = pets.length ? "如果有一天準備好再迎接新的毛孩，可以從這裡開始" : "還沒有毛孩，先從養之前開始";
     const lessons = LESSONS.filter((l) => l.stages.includes("養之前"));
     return { lessons, timing: new Map<string, Timing>(lessons.map((l) => [l.id, { tier: 2, why }])), why };
   }

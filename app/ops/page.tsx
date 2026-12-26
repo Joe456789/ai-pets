@@ -48,7 +48,7 @@ export default async function OpsPage() {
         <Stat label="飼主" value={m.owners.toLocaleString()} sub={`近 30 天 +${m.newOwners30d}`} />
         <Stat label="在世的毛孩" value={m.pets.alive.toLocaleString()} sub={`已離開 ${m.pets.passed}`} />
         <Stat label="飼養前評估（登入後做的）" value={m.assessments.total.toLocaleString()} />
-        <Stat label="飼養承諾書" value={m.promises.total.toLocaleString()} sub={`有說好的緊急照顧人 ${m.promises.agreed}`} />
+        <Stat label="飼養承諾書" value={m.promises.total.toLocaleString()} sub={`有說好的緊急照顧人 ${m.promises.agreed}・滿一年回顧過 ${m.promises.reviewed}`} />
         <Stat label="本月 AI 呼叫" value={m.ai.calls.toLocaleString()} sub={`約 NT$ ${m.ai.costTwd.toLocaleString()}`} />
       </div>
 

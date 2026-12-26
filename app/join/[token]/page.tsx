@@ -6,6 +6,8 @@ import { currentUid } from "@/lib/auth";
 import { getInvite, inviteProblem, listCaring } from "@/lib/family";
 import { isDemo } from "@/lib/repo";
 
+export const metadata = { title: "加入家人共同照顧" };
+
 export const dynamic = "force-dynamic";
 
 /** 家人打開邀請連結：登入後按「加入」。 */
@@ -21,7 +23,9 @@ export default async function JoinPage({ params }: { params: Promise<{ token: st
   return (
     <>
       {head}
-      {problem ? <p className="card error-box">{problem}</p> : <AcceptInvite token={token} ownerName={inv!.ownerName} />}
+      {problem
+        ? <><p className="card error-box">{problem}</p><div className="row" style={{ marginTop: 12 }}><Link className="btn small" href="/me">回我的毛孩</Link><Link className="btn small" href="/">看看「從此有你」</Link></div></>
+        : <AcceptInvite token={token} ownerName={inv!.ownerName} />}
     </>
   );
 }

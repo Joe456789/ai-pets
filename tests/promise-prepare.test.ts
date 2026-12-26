@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { resetFileDb } from "@/lib/db/file";
 import { buildPrepare, cleanDone, profileOf } from "@/lib/prepare";
-import { cleanPromise, promiseGaps, PROMISES, REQUIRED_KEYS, reviewDate } from "@/lib/promise";
+import { cleanPromise, nextReview, promiseGaps, PROMISES, REQUIRED_KEYS, reviewDate } from "@/lib/promise";
 import * as repo from "@/lib/repo";
 
 const base = { petName: "小白", signer: "王小明", items: PROMISES.map((p) => p.key), backup: null, fallbacks: [], note: "" };
@@ -41,6 +41,14 @@ describe("飼養承諾書", () => {
     expect(reviewDate("2026-12-25")).toBe("2027-12-25");
     expect(reviewDate("2028-02-29")).toBe("2029-02-28");
   });
+  it("回顧過的，下一次從回顧那天再算一年（每年都會提醒，不是只有第一年）", async () => {
+    expect(nextReview({ signedOn: "2026-12-25" })).toBe("2027-12-25");
+    expect(nextReview({ signedOn: "2026-12-25", reviewedOn: "2027-12-20" })).toBe("2028-12-20");
+    resetFileDb();
+    const p = await repo.savePromise("u1", { petId: "", petName: "小白", signer: "我", items: REQUIRED_KEYS, backup: null, fallbacks: [], note: "", signedOn: "2026-12-25" });
+    await repo.reviewPromise("u1", p.id, "2027-12-20");
+    expect((await repo.getPromise("u1", p.id))?.reviewedOn).toBe("2027-12-20");
+  });
 });
 
 describe("承諾書跟著毛孩一起刪", () => {
@@ -53,6 +61,51 @@ describe("承諾書跟著毛孩一起刪", () => {
     await repo.deletePet("u1", pet.id);
     expect((await repo.listPromises("u1")).map((x) => x.id)).toEqual([other.id]);
     expect(await repo.dueReminders("2027-12-24")).toHaveLength(0);
+  });
+  it("還沒養時簽的承諾書，接回家後連到牠：名字和回顧提醒都跟著牠", async () => {
+    const p = await repo.savePromise("u1", { petId: "", petName: "未來的毛孩", signer: "我", items: REQUIRED_KEYS, backup: null, fallbacks: [], note: "", signedOn: "2026-12-01" });
+    await repo.addReminder({ id: `pro-${p.id}`, uid: "u1", petId: "", petName: "未來的毛孩", date: reviewDate("2026-12-01"), text: "明天是你為未來的毛孩簽下…", sent: false, kind: "承諾回顧" });
+    const pet = await repo.savePet("u1", { name: "小白", kind: "貓" });
+    await repo.linkPromiseToPet("u1", p.id, pet);
+    expect(await repo.getPromise("u1", p.id)).toMatchObject({ petId: pet.id, petName: "小白" });
+    const [r] = await repo.dueReminders("2027-11-30");
+    expect(r).toMatchObject({ id: `pro-${p.id}`, petId: pet.id, petName: "小白" });
+    expect(r.text).toContain("為小白簽下");
+    // 牠離開時，這份的回顧提醒也會跟著取消
+    await repo.retirePet("u1", pet.id);
+    expect(await repo.dueReminders("2027-11-30")).toHaveLength(0);
+  });
+
+  it("把養之前簽的舊承諾書連到已經有新承諾書的毛孩：回顧提醒還是留給新簽的那份", async () => {
+    const pet = await repo.savePet("u1", { name: "小白", kind: "貓" });
+    const add = async (petId: string, petName: string, signedOn: string) => {
+      const p = await repo.savePromise("u1", { petId, petName, signer: "我", items: REQUIRED_KEYS, backup: null, fallbacks: [], note: "", signedOn });
+      await repo.addReminder({ id: `pro-${p.id}`, uid: "u1", petId, petName, date: reviewDate(signedOn), text: "", sent: false, kind: "承諾回顧" });
+      return p;
+    };
+    const before = await add("", "未來的毛孩", "2026-06-01");
+    const after = await add(pet.id, "小白", "2026-12-01");
+    await repo.linkPromiseToPet("u1", before.id, pet);
+    expect(await repo.dueReminders("2027-05-31")).toHaveLength(0);
+    expect((await repo.dueReminders("2027-11-30")).map((r) => r.id)).toEqual([`pro-${after.id}`]);
+  });
+
+  it("同一隻重新簽：舊的留著，但滿一年只提醒新的那份；行事曆也只放新的", async () => {
+    const pet = await repo.savePet("u1", { name: "小白", kind: "貓" });
+    const sign = async (signedOn: string) => {
+      const p = await repo.savePromise("u1", { petId: pet.id, petName: "小白", signer: "我", items: REQUIRED_KEYS, backup: null, fallbacks: [], note: "", signedOn });
+      await repo.addReminder({ id: `pro-${p.id}`, uid: "u1", petId: pet.id, petName: "小白", date: reviewDate(signedOn), text: "", sent: false, kind: "承諾回顧" });
+      await repo.retireOlderPromiseReminders("u1", p);
+      return p;
+    };
+    const old = await sign("2026-12-01");
+    const other = await repo.savePromise("u1", { petId: "", petName: "未來的毛孩", signer: "我", items: REQUIRED_KEYS, backup: null, fallbacks: [], note: "", signedOn: "2026-12-01" });
+    const fresh = await sign("2026-12-25");
+    expect((await repo.listPromises("u1")).map((x) => x.id).sort()).toEqual([old.id, other.id, fresh.id].sort());
+    expect(await repo.dueReminders("2027-11-30")).toHaveLength(0);
+    expect((await repo.dueReminders("2027-12-24")).map((r) => r.id)).toEqual([`pro-${fresh.id}`]);
+    const latest = repo.latestPromisePerPet(await repo.listPromises("u1")).map((x) => x.id).sort();
+    expect(latest).toEqual([other.id, fresh.id].sort());
   });
 });
 

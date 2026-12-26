@@ -2,6 +2,8 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { acceptInviteAction, createInviteAction } from "@/app/actions";
+import { callAction } from "@/lib/callAction";
+import { taipeiDate } from "@/lib/time";
 
 /** 產生邀請連結，複製或用 LINE 傳給家人。 */
 export function InviteFamily({ full }: { full: boolean }) {
@@ -11,9 +13,9 @@ export function InviteFamily({ full }: { full: boolean }) {
   const [pending, start] = useTransition();
   const make = () => start(async () => {
     setError(""); setMsg("");
-    const r = await createInviteAction();
+    const r = await callAction(() => createInviteAction());
     if (!r.ok) { setError(r.error); return; }
-    setLink({ url: r.data.url, until: r.data.expiresAt.slice(0, 10).replaceAll("-", "/") });
+    setLink({ url: r.data.url, until: taipeiDate(r.data.expiresAt).replaceAll("-", "/") });
   });
   const copy = async () => {
     if (!link) return;
@@ -35,7 +37,7 @@ export function InviteFamily({ full }: { full: boolean }) {
         </>
       )}
       {msg && <p className="ok-box">{msg}</p>}
-      {error && <p className="error-box">{error}</p>}
+      {error && <p className="error-box" role="alert">{error}</p>}
     </div>
   );
 }
@@ -47,7 +49,7 @@ export function AcceptInvite({ token, ownerName }: { token: string; ownerName: s
   const [pending, start] = useTransition();
   const go = () => start(async () => {
     setError("");
-    const r = await acceptInviteAction(token);
+    const r = await callAction(() => acceptInviteAction(token));
     if (!r.ok) { setError(r.error); return; }
     router.push(`/family/${r.data}`);
   });
@@ -55,7 +57,7 @@ export function AcceptInvite({ token, ownerName }: { token: string; ownerName: s
     <section className="card stack">
       <h2 style={{ margin: 0 }}>{ownerName || "你的家人"}邀請你一起照顧牠的毛孩</h2>
       <p className="small">加入後，你可以看毛孩的照顧日曆、回診日和醫療紀錄，驅蟲、疫苗和回診前一天也會收到 LINE 提醒。資料只能看，不能修改。</p>
-      {error && <p className="error-box">{error}</p>}
+      {error && <p className="error-box" role="alert">{error}</p>}
       <button className="btn primary" disabled={pending} onClick={go}>{pending ? "加入中…" : "加入，一起照顧"}</button>
     </section>
   );

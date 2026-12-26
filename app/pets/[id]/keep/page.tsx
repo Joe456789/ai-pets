@@ -7,6 +7,8 @@ import { offline } from "@/lib/offline";
 import { currentUid } from "@/lib/auth";
 import { getPet, isDemo, keepsakeOf } from "@/lib/repo";
 
+export const metadata = { title: "幫牠留下 3D" };
+
 export const dynamic = "force-dynamic";
 
 export default async function KeepPage({ params }: { params: Promise<{ id: string }> }) {
@@ -28,6 +30,9 @@ export default async function KeepPage({ params }: { params: Promise<{ id: strin
             <KeepsakeForm petId={pet.id} name={pet.name} />
           </>
         )}
+      {pet.status === "在世" && !old && !isDemo(uid) && (
+        <p className="small muted" style={{ marginTop: 14 }}>想先看看做出來的樣子？<Link href="/memorial/demo-memorial-afu">看示範的阿福</Link>（虛構資料）。</p>
+      )}
     </>
   );
 }

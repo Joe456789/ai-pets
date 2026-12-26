@@ -78,7 +78,7 @@ export function DrawnSide({ petId, name, photos, onChoice }: { petId: string; na
       )}
       {drawn && <span className="tiny">這是 AI 依你的照片畫的，不是真的照片。毛色、花紋或臉不像的話，可以重畫或用你的照片。</span>}
       {busy && <span className="small">AI 正在畫，大約 30 秒…</span>}
-      {error && <p className="error-box">{error}</p>}
+      {error && <p className="error-box" role="alert">{error}</p>}
       <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
         {!drawn ? (
           <button type="button" className="btn" disabled={busy} onClick={draw}>{busy ? "畫畫中…" : "請 AI 畫畫看"}</button>

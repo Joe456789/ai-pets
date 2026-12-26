@@ -42,7 +42,7 @@ export function SignIn({ liffId, devLogin, what, app }: { liffId: string | null;
     <div className="card empty stack" style={{ justifyItems: "center" }}>
       <h2 style={{ margin: 0 }}>{state === "working" ? "正在用 LINE 登入…" : `登入後就能${what}`}</h2>
       {state !== "working" && <p className="small muted">資料都存在你自己的帳號底下，只有你看得到。</p>}
-      {state === "error" && <p className="error-box">{error}</p>}
+      {state === "error" && <p className="error-box" role="alert">{error}</p>}
       {state !== "working" && (
         <div className="row" style={{ justifyContent: "center" }}>
           {login && <button className="btn primary" onClick={login}>用 LINE 登入</button>}

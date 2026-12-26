@@ -23,7 +23,7 @@ PAGES = {
               "/promise", "/prepare", "/plans", "/privacy", "/terms", "/family", "/join/not-a-real-token-123"],
     "demo": ["/me", "/assess/demo-assess-1", "/change/demo-change-1", "/care", "/learn", "/pets/demo-mochi/records", "/pets/demo-mochi/visit", "/memorial",
              "/memorial/demo-memorial-afu", "/memorial/demo-memorial-afu/ar", "/memorial/new", "/promise", "/promise/demo-promise-mochi",
-             "/prepare", "/family", "/plans", "/ops"],
+             "/prepare", "/family", "/family/demo-preview", "/plans", "/ops"],
     "owner": ["/me", "/pets/new", "/care", "/change", "/memorial", "/memorial/new", "/learn", "/promise", "/prepare", "/plans",
               "/family", "/ops", "/assess", "/privacy", "/terms"],
     # 電腦大小的螢幕（沒登入）
@@ -49,8 +49,15 @@ def main() -> int:
                                           user_agent=SAFARI_UA if who == "guest" else LINE_UA)
             page = ctx.new_page()
             errors: list[str] = []
-            page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
-            page.on("pageerror", lambda ex: errors.append(str(ex)))
+            # 換頁時，上一頁收尾發出的錯誤（例如正在讀的 3D 被中斷）會晚一點才送到；
+            # 新頁面真的開始（主框架換到新網址）之後的錯誤才算這一頁的
+            started = {"on": True}
+            def on_nav(frame):
+                if frame == page.main_frame:
+                    started["on"] = True
+            page.on("framenavigated", on_nav)
+            page.on("console", lambda m: errors.append(m.text) if m.type == "error" and started["on"] else None)
+            page.on("pageerror", lambda ex: errors.append(str(ex)) if started["on"] else None)
             if who == "demo":
                 page.goto(BASE + "/demo")
             elif who == "owner":
@@ -59,6 +66,7 @@ def main() -> int:
                 if path in SKIP:
                     continue
                 errors.clear()
+                started["on"] = False
                 status = 0
                 try:
                     res = page.goto(BASE + path, wait_until="networkidle", timeout=60000)

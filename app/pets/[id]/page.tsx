@@ -6,6 +6,8 @@ import { PageHead } from "@/components/ui";
 import { currentUid } from "@/lib/auth";
 import { getPet, isDemo } from "@/lib/repo";
 
+export const metadata = { title: "編輯毛孩" };
+
 export const dynamic = "force-dynamic";
 
 export default async function EditPet({ params }: { params: Promise<{ id: string }> }) {

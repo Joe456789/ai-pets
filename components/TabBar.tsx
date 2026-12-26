@@ -9,9 +9,29 @@ const TABS = [
   { href: "/memorial", label: "紀念", icon: "M6 21V10a6 6 0 0 1 12 0v11z M10 14h4" },
 ];
 
-// 「我的毛孩」底下還有毛孩頁、醫療紀錄、照顧日曆和生活變動檢查。
-const isActive = (href: string, path: string) =>
-  href === "/me" ? path === "/me" || ["/pets", "/care", "/change"].some((p) => path.startsWith(p)) : path.startsWith(href);
+// 每個分頁底下還有哪些頁：「我的毛孩」有毛孩頁、醫療紀錄、照顧日曆、生活變動、家人共同照顧；
+// 「飼養前評估」有養前準備清單和承諾書（歡迎訊息裡同屬「相遇之前」）。
+const UNDER: Record<string, string[]> = {
+  "/me": ["/pets", "/care", "/change", "/family", "/join", "/cal"],
+  "/assess": ["/prepare", "/promise"],
+};
+export const isActive = (href: string, path: string) => {
+  // 簽好的承諾書是自己的紀錄（從「我的毛孩」打開、刪除後也回那裡）；簽的那一頁才算「相遇之前」
+  if (path.startsWith("/promise/")) return href === "/me";
+  return path === href || path.startsWith(`${href}/`) || (UNDER[href] ?? []).some((p) => path === p || path.startsWith(`${p}/`));
+};
+
+/** 網站頁首的選單（不在 LINE 裡時）：和底部分頁用同一套規則標出現在在哪裡。 */
+export function SiteNav() {
+  const path = usePathname();
+  return (
+    <nav className="site-nav" aria-label="主要">
+      {TABS.map((t) => (
+        <Link key={t.href} href={t.href} aria-current={isActive(t.href, path) ? "page" : undefined}>{t.label}</Link>
+      ))}
+    </nav>
+  );
+}
 
 /** 在 LINE 裡打開時的底部分頁，取代網站頁首，用起來像 App。 */
 export function TabBar() {

@@ -7,9 +7,19 @@ import { VisitNote } from "@/components/VisitNote";
 import { currentUid } from "@/lib/auth";
 import { HEALTH_NOTICE } from "@/lib/constants";
 import { getFamily } from "@/lib/family";
-import { getPet, listCare, listRecords } from "@/lib/repo";
+import { DEMO_UID, getPet, isDemo, listCare, listRecords } from "@/lib/repo";
 import { taipeiDate } from "@/lib/time";
 import { buildVisit, MED_DAYS } from "@/lib/visit";
+
+/** 標題有毛孩名字和日期：存成 PDF 時檔名就是「麻糬的看診摘要 2026-12-26」，傳給醫院也找得到。 */
+export async function generateMetadata({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ f?: string }> }) {
+  const uid = await currentUid();
+  const [{ id }, { f }] = await Promise.all([params, searchParams]);
+  let owner = uid;
+  if (uid && f) { const fam = await getFamily(f); owner = fam && fam.memberUid === uid ? fam.ownerUid : null; }
+  const pet = owner ? await getPet(owner, id) : null;
+  return { title: pet ? `${pet.name}的看診摘要 ${taipeiDate()}` : "看診摘要" };
+}
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +41,10 @@ export default async function Visit({ params, searchParams }: { params: Promise<
     owner = fam.ownerUid;
     back = { href: `/family/${fam.id}`, label: `回${fam.ownerName || "家人"}的毛孩` };
   }
-  const pet = await getPet(owner, id);
+  let pet = await getPet(owner, id);
+  // 示範毛孩的看診摘要（虛構資料）大家都能看：還沒有紀錄的人先看看整理出來長什麼樣子
+  const example = !pet && !f && !isDemo(uid) && id.startsWith("demo-") ? await getPet(DEMO_UID, id) : null;
+  if (example) { pet = example; owner = DEMO_UID; back = { href: "/me", label: "回我的毛孩" }; }
   if (!pet) notFound();
   const today = taipeiDate();
   const [records, care] = await Promise.all([listRecords(owner, pet.id), listCare(owner)]);
@@ -40,6 +53,7 @@ export default async function Visit({ params, searchParams }: { params: Promise<
   return (
     <>
       <DemoBanner uid={uid} />
+      {example && <p className="notice" style={{ marginBottom: 14 }}>這是示範的看診摘要，資料是虛構的。你的毛孩有醫療紀錄之後，就會自動整理成這樣。</p>}
       <PageHead title={`${pet.name}的看診摘要`} sub="換醫院、看新醫生，或家人帶牠去看診時，打開這頁給醫生看，也可以列印帶去。" action={<Link className="btn small no-print" href={back.href}>{back.label}</Link>} />
 
       <section className="card visit-sheet stack">
@@ -74,7 +88,7 @@ export default async function Visit({ params, searchParams }: { params: Promise<
                   <tr key={`${c.label}-${i}`}>
                     <td>{c.label}</td>
                     <td>{c.lastDone ? slash(c.lastDone) : "不記得"}</td>
-                    <td className={c.late ? "visit-late" : ""}>{c.nextDue ? slash(c.nextDue) : "—"}{c.late && "（過期）"}</td>
+                    <td className={c.late ? "visit-late" : ""}>{c.nextDue ? slash(c.nextDue) : "—"}{c.late && <span style={{ whiteSpace: "nowrap" }}>（過期）</span>}</td>
                   </tr>
                 ))}
               </tbody>

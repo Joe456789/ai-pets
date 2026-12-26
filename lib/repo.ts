@@ -4,7 +4,7 @@ import { getDb } from "@/lib/db";
 import { OFFLINE_LINE, offline } from "@/lib/offline";
 import { nowIso, taipeiDate } from "@/lib/time";
 import type {
-  AssessmentDoc, CareItem, ChangeDoc, LessonProgress, LineCreds, MemorialDoc, MemorialStatus, OwnerDoc, OwnerState, PetDoc, PrepareDoc, PromiseDoc, RecordDoc, ReminderDoc, WaitlistDoc,
+  AssessmentDoc, CareItem, ChangeDoc, LessonProgress, LineCreds, MemorialDoc, MemorialStatus, OwnerDoc, OwnerState, PetDoc, PrepareDoc, PromiseDoc, RecordDoc, RecordDraft, ReminderDoc, WaitlistDoc,
 } from "@/lib/types";
 
 const db = () => getDb();
@@ -59,6 +59,7 @@ export async function listAssessments(uid: string) {
   return rows.sort((a, b) => b.at.localeCompare(a.at));
 }
 export const getAssessment = (uid: string, id: string) => db().get<AssessmentDoc>(`owners/${uid}/assessments/${id}`);
+export const deleteAssessment = (uid: string, id: string) => db().delete(`owners/${uid}/assessments/${id}`);
 export async function saveAssessment(uid: string, doc: Omit<AssessmentDoc, "id" | "at">) {
   const full: AssessmentDoc = { ...doc, id: randomUUID(), at: nowIso() };
   await db().set(`owners/${uid}/assessments/${full.id}`, full);
@@ -71,13 +72,32 @@ export async function listRecords(uid: string, petId: string) {
   return rows.sort((a, b) => (b.visitDate || b.createdAt).localeCompare(a.visitDate || a.createdAt));
 }
 export const getRecord = (uid: string, id: string) => db().get<RecordDoc>(`owners/${uid}/records/${id}`);
+const followUpText = (petName: string, doc: RecordDoc) => `${petName}明天（${doc.followUp.slice(5).replace("-", "/")}）要回診${doc.clinic ? `：${doc.clinic}` : ""}。`;
+/** 回診日在未來的話，前一天用 LINE 提醒。 */
+async function setFollowUpReminder(uid: string, petName: string, doc: RecordDoc) {
+  if (!doc.followUp || doc.followUp <= taipeiDate()) return;
+  const r: ReminderDoc = { id: doc.id, uid, petId: doc.petId, petName, date: doc.followUp, text: followUpText(petName, doc), sent: false };
+  await db().set(`reminders/${r.id}`, r);
+}
 export async function saveRecord(uid: string, petName: string, rec: Omit<RecordDoc, "id" | "createdAt">) {
   const doc: RecordDoc = { ...rec, id: randomUUID(), createdAt: nowIso() };
   await db().set(`owners/${uid}/records/${doc.id}`, doc);
-  // 回診日在未來的話，前一天用 LINE 提醒。
-  if (doc.followUp && doc.followUp > taipeiDate()) {
-    const r: ReminderDoc = { id: doc.id, uid, petId: doc.petId, petName, date: doc.followUp, text: `${petName}明天（${doc.followUp.slice(5).replace("-", "/")}）要回診${doc.clinic ? `：${doc.clinic}` : ""}。`, sent: false };
-    await db().set(`reminders/${r.id}`, r);
+  await setFollowUpReminder(uid, petName, doc);
+  return doc;
+}
+/** 修改一筆紀錄的內容（照片和建立時間不變）。回診日改了，提醒也跟著改；日期沒變就保留原本的提醒（已經送過的不重送）。 */
+export async function updateRecord(uid: string, petName: string, id: string, draft: RecordDraft) {
+  const cur = await getRecord(uid, id);
+  if (!cur) return null;
+  const doc: RecordDoc = { ...cur, ...draft, id, petId: cur.petId, photo: cur.photo, createdAt: cur.createdAt };
+  await db().set(`owners/${uid}/records/${id}`, doc);
+  const old = await db().get<ReminderDoc>(`reminders/${id}`);
+  if (old && old.date === doc.followUp) {
+    // 日期沒變：只更新文字（例如醫院名稱改了），送過的不重送
+    await db().update(`reminders/${id}`, { text: followUpText(petName, doc) });
+  } else {
+    await db().delete(`reminders/${id}`);
+    await setFollowUpReminder(uid, petName, doc);
   }
   return doc;
 }
@@ -99,6 +119,10 @@ export async function listChanges(uid: string) {
   return rows.sort((a, b) => b.at.localeCompare(a.at));
 }
 export const getChange = (uid: string, id: string) => db().get<ChangeDoc>(`owners/${uid}/changes/${id}`);
+export async function deleteChange(uid: string, id: string) {
+  await db().delete(`owners/${uid}/changes/${id}`);
+  await db().delete(`reminders/chg-${id}`);
+}
 export async function saveChange(uid: string, input: Omit<ChangeDoc, "id" | "at">) {
   const doc: ChangeDoc = { ...input, id: randomUUID(), at: nowIso() };
   await db().set(`owners/${uid}/changes/${doc.id}`, doc);
@@ -120,6 +144,45 @@ export async function savePromise(uid: string, input: Omit<PromiseDoc, "id" | "a
 export async function deletePromise(uid: string, id: string) {
   await db().delete(`owners/${uid}/promises/${id}`);
   await db().delete(`reminders/pro-${id}`);
+}
+
+/** 還沒養時簽的承諾書，接牠回家後連到牠：名字跟著改，滿一年的回顧提醒也跟著牠。 */
+export async function linkPromiseToPet(uid: string, id: string, pet: Pick<PetDoc, "id" | "name">) {
+  const p = await getPromise(uid, id);
+  if (!p) return null;
+  const doc: PromiseDoc = { ...p, petId: pet.id, petName: pet.name };
+  await db().set(`owners/${uid}/promises/${id}`, doc);
+  const r = await db().get<ReminderDoc>(`reminders/pro-${id}`);
+  if (r && !r.sent) {
+    await db().update(`reminders/pro-${id}`, { petId: pet.id, petName: pet.name, text: `明天是你為${pet.name}簽下飼養承諾書滿一年的日子。花一分鐘回來看看：緊急照顧人和備案還適用嗎？` });
+  }
+  await retireOlderPromiseReminders(uid, doc);
+  return doc;
+}
+
+/**
+ * 同一隻毛孩有好幾份承諾書（重新簽、或把養之前簽的連過來）：舊的留著當紀錄，
+ * 但滿一年的回顧只提醒簽得最晚的那份。
+ */
+export async function retireOlderPromiseReminders(uid: string, of: Pick<PromiseDoc, "petId">) {
+  if (!of.petId) return;
+  const mine = (await listPromises(uid)).filter((p) => p.petId === of.petId);
+  const [latest] = latestPromisePerPet(mine);
+  await Promise.all(mine.filter((p) => p.id !== latest?.id).map((p) => db().delete(`reminders/pro-${p.id}`)));
+}
+
+/** 回顧過了、內容都還適用：記下日期，下一次回顧從這天再算一年。 */
+export const reviewPromise = (uid: string, id: string, on: string) => db().update(`owners/${uid}/promises/${id}`, { reviewedOn: on });
+
+/** 每隻毛孩只留最新的一份（沒選毛孩的照名字分）。給行事曆用。 */
+export function latestPromisePerPet<T extends Pick<PromiseDoc, "petId" | "petName" | "at" | "signedOn">>(rows: T[]): T[] {
+  const seen = new Set<string>();
+  return [...rows].sort((a, b) => (b.signedOn + b.at).localeCompare(a.signedOn + a.at)).filter((p) => {
+    const key = p.petId || `name:${p.petName}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /* 養前準備清單 */
@@ -151,6 +214,16 @@ export async function addCare(input: Omit<CareItem, "id" | "createdAt" | "nextDu
   await db().set(`care/${doc.id}`, doc);
   return doc;
 }
+/** 改名稱或間隔（例如獸醫說這種驅蟲藥三個月一次）。下次日期從上次做的那天重新算；日期變了就重新提醒。 */
+export async function updateCare(id: string, patch: { label: string; everyMonths: number }, today = taipeiDate()) {
+  const cur = await getCare(id);
+  if (!cur) return null;
+  const nextDue = nextDueOf(cur.lastDone, patch.everyMonths, today);
+  const remindedFor = nextDue === cur.nextDue ? cur.remindedFor : nextDue <= today ? nextDue : "";
+  const next: CareItem = { ...cur, ...patch, nextDue, remindedFor };
+  await db().set(`care/${id}`, next);
+  return next;
+}
 /** 做完了：上次日期改成今天，算出下一次。 */
 export async function completeCare(id: string, today = taipeiDate()) {
   const cur = await getCare(id);
@@ -165,6 +238,15 @@ export const saveCareName = (id: string, petName: string) => db().update(`care/$
 export async function deleteCareForPet(uid: string, petId: string) {
   for (const c of await listCare(uid)) if (c.petId === petId) await deleteCare(c.id);
 }
+/**
+ * 毛孩離開了：照顧項目、還沒送出的回診、生活變動和承諾回顧提醒都取消，
+ * 不要在牠走了以後還收到「明天要回診」。醫療紀錄和承諾書本身留著。
+ */
+export async function retirePet(uid: string, petId: string) {
+  await deleteCareForPet(uid, petId);
+  const rows = await db().list<ReminderDoc>("reminders", [["uid", uid]]);
+  await Promise.all(rows.filter((r) => r.petId === petId && !r.sent).map((r) => db().delete(`reminders/${r.id}`)));
+}
 /** 今天或明天到期、還沒提醒過的。查兩天：排程漏跑一天也不會錯過。 */
 export async function dueCare(today = taipeiDate()) {
   const tomorrow = taipeiDate(new Date(new Date(`${today}T12:00:00+08:00`).getTime() + 864e5));
@@ -177,6 +259,7 @@ export const markCareReminded = (id: string, nextDue: string) => db().update(`ca
 export const listProgress = (uid: string) => db().list<LessonProgress>(`owners/${uid}/learn`);
 export const saveProgress = (uid: string, p: LessonProgress) => db().set(`owners/${uid}/learn/${p.id}`, p);
 export const listOwners = () => db().list<OwnerDoc>("owners");
+export const setLessonOff = (uid: string, off: boolean) => db().update(`owners/${uid}`, { lessonOff: off });
 export const setLessonMonth = (uid: string, month: string) => db().update(`owners/${uid}`, { lessonMonth: month });
 export const setLessonPushed = (uid: string, ids: string[], date: string) => db().update(`owners/${uid}`, { lessonPushed: ids, lessonPushedAt: date });
 

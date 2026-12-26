@@ -43,11 +43,15 @@ export function stageOf(pet: Pick<PetDoc, "kind" | "birth">, now = new Date()): 
 }
 
 /** 建議的照顧項目。間隔是常見的做法，實際請照獸醫的安排調整。 */
-export function careSuggestions(pet: Pick<PetDoc, "kind" | "birth">, now = new Date()): { kind: CareKind; label: string; everyMonths: number }[] {
+export function careSuggestions(pet: Pick<PetDoc, "kind" | "birth">, now = new Date()): { kind: CareKind; label: string; everyMonths: number; hint?: string }[] {
   const senior = isSenior(pet, now);
+  // 一歲以下：基礎疫苗通常每 3～4 週一劑，打完再改成一年一次
+  const young = stageOf(pet, now) === "幼年";
   return [
     { kind: "驅蟲", label: "體內外寄生蟲預防", everyMonths: 1 },
-    { kind: "疫苗", label: "疫苗補強", everyMonths: 12 },
+    young
+      ? { kind: "疫苗", label: "幼年基礎疫苗", everyMonths: 1, hint: `幼${pet.kind === "貓" ? "貓" : "犬"}的基礎疫苗通常每 3～4 週打一劑、共 2～3 劑，實際照獸醫安排。打完後在照顧日曆按「修改」，把間隔改成 12 個月。` }
+      : { kind: "疫苗", label: "疫苗補強", everyMonths: 12 },
     { kind: "健康檢查", label: senior ? "老年健康檢查" : "健康檢查", everyMonths: senior ? 6 : 12 },
   ];
 }

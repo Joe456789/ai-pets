@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { joinWaitlistAction } from "@/app/actions";
+import { callAction } from "@/lib/callAction";
 import { INTERESTS, type Interest } from "@/lib/plans";
 
 /** 登記等候名單：付費方案開放時通知。登入的人用 LINE 通知，不用留聯絡方式。 */
@@ -14,7 +15,7 @@ export function WaitlistForm({ signedIn, initial }: { signedIn: boolean; initial
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, start] = useTransition();
   const submit = () => start(async () => {
-    const r = await joinWaitlistAction({ interest, name, contact, note, website });
+    const r = await callAction(() => joinWaitlistAction({ interest, name, contact, note, website }));
     setMsg(r.ok ? { ok: true, text: r.data.isNew ? `登記好了！「${interest}」開放時會通知你。` : `你已經登記過「${interest}」，我們更新了你的資料。` } : { ok: false, text: r.error });
   });
   return (

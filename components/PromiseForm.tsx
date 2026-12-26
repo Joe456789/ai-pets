@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { savePromiseAction, type PromiseResponse } from "@/app/actions";
+import { callAction } from "@/lib/callAction";
 import { PrintButton } from "@/components/PrintButton";
 import { PromiseView } from "@/components/PromiseView";
 import { FALLBACKS, PROMISES, RELATIONS, REQUIRED_KEYS } from "@/lib/promise";
@@ -10,7 +11,7 @@ import { FALLBACKS, PROMISES, RELATIONS, REQUIRED_KEYS } from "@/lib/promise";
 type PetLite = { id: string; name: string };
 
 /** 填承諾書：為誰簽 → 勾選承諾 → 緊急照顧人 → 備案 → 想說的話 → 簽名。 */
-export function PromiseForm({ pets, signerName, initialPet, canSave }: { pets: PetLite[]; signerName: string; initialPet?: string; canSave: boolean }) {
+export function PromiseForm({ pets, signerName, initialPet, canSave, demo = false }: { pets: PetLite[]; signerName: string; initialPet?: string; canSave: boolean; demo?: boolean }) {
   const router = useRouter();
   const [petId, setPetId] = useState(pets.find((p) => p.id === initialPet)?.id ?? pets[0]?.id ?? "");
   const [petName, setPetName] = useState("");
@@ -35,17 +36,17 @@ export function PromiseForm({ pets, signerName, initialPet, canSave }: { pets: P
           <PrintButton />
           <button className="btn small" onClick={() => setDone(null)}>改一下</button>
         </div>
-        <p className="small muted no-print">{canSave ? "" : "這份還沒有存起來。用 LINE 登入後再簽一次，就會存到你的帳號，每年承諾日前一天也會提醒你回來看看。"}</p>
+        <p className="small muted no-print">{canSave ? "" : demo ? "示範帳號簽的不會存起來，可以列印看看。加入 LINE 好友、用自己的帳號簽，每年承諾日前一天會提醒你回來看看。" : "這份還沒有存起來。用 LINE 登入後再簽一次，就會存到你的帳號，每年承諾日前一天也會提醒你回來看看。"}</p>
       </div>
     );
   }
 
   const submit = () => start(async () => {
     setError("");
-    const r = await savePromiseAction({
+    const r = await callAction(() => savePromiseAction({
       petId: petId || undefined, petName: petId ? "" : petName, signer, items,
       backup: backupOn && backup.name.trim() ? backup : null, fallbacks, note,
-    });
+    }));
     if (!r.ok) { setError(r.error); return; }
     if (r.data.savedId) { router.push(`/promise/${r.data.savedId}`); router.refresh(); return; }
     setDone(r.data);
@@ -109,10 +110,12 @@ export function PromiseForm({ pets, signerName, initialPet, canSave }: { pets: P
         <h2 style={{ margin: 0 }}>5. 想對牠說的話（選填）</h2>
         <div className="field"><textarea value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="例如：歡迎回家，以後的每一天都有我。" aria-label="想對牠說的話" /></div>
         <label className="field">簽名（打上你的名字）<input value={signer} maxLength={20} onChange={(e) => setSigner(e.target.value)} /></label>
-        {missingCore && <p className="error-box">「照顧一輩子」和「絕不棄養」要勾選才能簽。</p>}
-        {error && <p className="error-box">{error}</p>}
+        {missingCore && <p className="error-box" role="alert">「照顧一輩子」和「絕不棄養」要勾選才能簽。</p>}
+        {error && <p className="error-box" role="alert">{error}</p>}
         <button className="btn primary block" disabled={pending || missingCore || !signer.trim()} onClick={submit}>{pending ? "簽署中…" : "簽下承諾"}</button>
-        {!canSave && <p className="tiny">沒有登入也能簽、能列印；登入後才會存起來。<Link href="/demo">先看示範</Link></p>}
+        {!canSave && (demo
+          ? <p className="tiny">示範帳號可以試簽、列印，但不會存起來。</p>
+          : <p className="tiny">沒有登入也能簽、能列印；登入後才會存起來。<Link href="/demo">先看示範</Link></p>)}
       </section>
     </div>
   );

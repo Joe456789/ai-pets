@@ -2,6 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { saveTributeAction, tributeDraftAction } from "@/app/actions";
+import { callAction } from "@/lib/callAction";
 
 /** 紀念文：依回憶寫草稿（AI，或 AI 暫停時用回憶排成一段），飼主改過、按確認才會顯示在紀念頁。 */
 export function TributeEditor({ id, initial, hasMemories }: { id: string; initial: string; hasMemories: boolean }) {
@@ -12,13 +13,13 @@ export function TributeEditor({ id, initial, hasMemories }: { id: string; initia
 
   const draft = () => start(async () => {
     setMsg(null);
-    const r = await tributeDraftAction(id);
+    const r = await callAction(() => tributeDraftAction(id));
     if (!r.ok) { setMsg({ ok: false, text: r.error }); return; }
     setText(r.data.text);
     setMsg({ ok: true, text: r.data.by === "ai" ? "AI 草稿好了，可以直接修改，確認後再顯示。" : `${r.data.note}，先用你寫的回憶排成一段草稿。請改成你想說的話，確認後再顯示。` });
   });
   const save = () => start(async () => {
-    const r = await saveTributeAction(id, text);
+    const r = await callAction(() => saveTributeAction(id, text));
     if (r.ok) { setMsg({ ok: true, text: "已更新紀念文。" }); router.refresh(); } else setMsg({ ok: false, text: r.error });
   });
 
