@@ -6,6 +6,8 @@ import { offline } from "@/lib/offline";
 import { currentUid } from "@/lib/auth";
 import { isDemo, listMemorials, listPets } from "@/lib/repo";
 
+export const metadata = { title: "建立 3D 紀念" };
+
 export const dynamic = "force-dynamic";
 
 export default async function NewMemorial({ searchParams }: { searchParams: Promise<{ pet?: string }> }) {
@@ -23,7 +25,7 @@ export default async function NewMemorial({ searchParams }: { searchParams: Prom
       <PageHead title="建立 3D 紀念" sub="謝謝你陪牠走到最後。挑幾張你最喜歡的照片，我們用它們重建牠的樣子。" />
       {isDemo(uid) ? <p className="card empty">示範帳號不能建立新的紀念，可以看看<Link href="/memorial">示範的紀念</Link>。</p>
         : offline() ? <Paused3D />
-        : pets.length ? <MemorialForm pets={sorted.map((p) => ({ id: p.id, name: p.name }))} initial={pet} keeps={keeps} />
+        : pets.length ? <MemorialForm pets={sorted.map((p) => ({ id: p.id, name: p.name, alive: p.status === "在世" }))} initial={pet} keeps={keeps} />
         : <p className="card empty">先<Link href="/pets/new">新增毛孩</Link>，才能建立紀念。</p>}
     </>
   );

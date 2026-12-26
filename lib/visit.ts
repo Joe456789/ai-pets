@@ -1,4 +1,5 @@
 import type { CareItem, PetDoc, RecordDoc } from "@/lib/types";
+import { taipeiDate } from "@/lib/time";
 
 /**
  * 看診摘要：換醫院、看新醫生，或家人帶牠去看診時，把飼主存的紀錄整理成一頁給醫生看。
@@ -28,8 +29,16 @@ export type VisitSummary = {
   nextVisit: string;
 };
 
-const dayOf = (r: RecordDoc) => r.visitDate || r.createdAt.slice(0, 10);
+const dayOf = (r: RecordDoc) => r.visitDate || taipeiDate(r.createdAt);
 const minusDays = (date: string, n: number) => new Date(Date.parse(`${date}T12:00:00+08:00`) - n * 864e5).toISOString().slice(0, 10);
+
+/** 清單上的年紀：滿一歲寫「3 歲」，不到一歲寫「4 個月」（不要寫「0 歲」）。 */
+export function ageShort(birth: string | undefined, today: string) {
+  const t = ageText(birth, today).replace(/^約 /, "");
+  if (!t) return "";
+  const y = /^(\d+) 歲/.exec(t);
+  return y ? `${y[1]} 歲` : t === "0 個月" ? "未滿 1 個月" : t;
+}
 
 /** 年紀：「約 3 歲 2 個月」。birth 是 2020-05 這種年月；不知道或比今天晚就回空字串。 */
 export function ageText(birth: string | undefined, today: string) {

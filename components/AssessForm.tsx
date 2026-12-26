@@ -1,6 +1,7 @@
 "use client";
 import { useState, useTransition } from "react";
 import { assessAction, type AssessResponse } from "@/app/actions";
+import { callAction } from "@/lib/callAction";
 import { ReportView } from "@/components/ReportView";
 import type { AssessAnswers } from "@/lib/types";
 
@@ -35,14 +36,14 @@ export function AssessForm() {
 
   const submit = () => start(async () => {
     setError("");
-    const r = await assessAction({ ...(a as AssessAnswers), why: why.trim() || undefined });
+    const r = await callAction(() => assessAction({ ...(a as AssessAnswers), why: why.trim() || undefined }));
     if (r.ok) setRes(r.data); else setError(r.error);
   });
 
   if (res) {
     return (
       <div className="stack">
-        <ReportView result={res.result} cost={res.cost} report={res.report} aiError={res.aiError} prepareQs={res.prepareQs} />
+        <ReportView result={res.result} cost={res.cost} report={res.report} aiError={res.aiError} prepareQs={res.prepareQs} change={res.change} />
         <p className="small muted">{res.savedId ? "這份報告已存到你的帳號，之後可以在「我的毛孩」看到。" : "登入後做評估，報告會存到你的帳號。"}</p>
         <button className="btn" onClick={() => { setRes(null); setI(0); }}>重新評估</button>
       </div>
@@ -58,7 +59,7 @@ export function AssessForm() {
 
   return (
     <div className="quiz card">
-      <div className="row between small muted"><span>第 {Math.min(i + 1, total)} 題，共 {total} 題</span>{i > 0 && <button className="btn small" onClick={() => setI(i - 1)}>上一題</button>}</div>
+      <div className="row between small muted"><span>{q ? `第 ${i + 1} 題，共 ${QUESTIONS.length} 題` : "最後一步（選填）"}</span>{i > 0 && <button className="btn small" onClick={() => setI(i - 1)}>上一題</button>}</div>
       <div className="quiz-progress" aria-hidden><span style={{ width: `${(i / total) * 100}%` }} /></div>
       {q ? (
         <>
@@ -79,7 +80,7 @@ export function AssessForm() {
           <div className="field" style={{ marginTop: 12 }}>
             <textarea value={why} maxLength={300} onChange={(e) => setWhy(e.target.value)} placeholder="例如：小時候家裡有養狗，現在工作穩定了，想要有個陪伴" aria-label="想補充的話" />
           </div>
-          {error && <p className="error-box" style={{ marginTop: 10 }}>{error}</p>}
+          {error && <p className="error-box" role="alert" style={{ marginTop: 10 }}>{error}</p>}
           <button className="btn primary block" style={{ marginTop: 14 }} disabled={pending} onClick={submit}>{pending ? "正在整理你的報告…" : "看我的評估報告"}</button>
         </>
       )}

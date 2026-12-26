@@ -4,7 +4,7 @@ import { jumpCurve } from "@/lib/petAnim";
 import { cleanTraits, temperOf, TRAITS } from "@/lib/personality";
 import { dutyOf, legOffset } from "@/lib/petSkeleton";
 import * as repo from "@/lib/repo";
-import { taipeiDate } from "@/lib/time";
+import { fmtDate, taipeiDate } from "@/lib/time";
 
 const frac = (x: number) => x - Math.floor(x);
 
@@ -80,5 +80,13 @@ describe("刪除毛孩", () => {
     // 小黑還在
     expect(await repo.getPet(uid, other.id)).not.toBeNull();
     expect((await repo.listRecords(uid, other.id)).length).toBe(1);
+  });
+});
+
+describe("日期顯示", () => {
+  it("今年的只寫月/日，去年以前的加上年份", () => {
+    const year = Number(taipeiDate().slice(0, 4));
+    expect(fmtDate(`${year}-03-05T04:00:00Z`)).toBe("03/05");
+    expect(fmtDate(`${year - 1}-11-22T04:00:00Z`)).toBe(`${year - 1}/11/22`);
   });
 });

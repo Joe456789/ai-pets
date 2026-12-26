@@ -52,7 +52,7 @@ describe("營運數據", () => {
   });
   it("責任飼養漏斗：加入 → 有毛孩 → 設提醒 → 承諾書 → 說好的緊急照顧人", () => {
     expect(m.funnel.map((f) => f.n)).toEqual([3, 1, 1, 2, 1]);
-    expect(m.promises).toEqual({ total: 2, withBackup: 2, agreed: 1 });
+    expect(m.promises).toEqual({ total: 2, withBackup: 2, agreed: 1, reviewed: 0 });
   });
   it("等候名單每個方案都列出來，沒人的是 0", () => {
     expect(m.waitlist).toEqual([{ label: "家庭方案", n: 0 }, { label: "3D 紀念", n: 1 }, { label: "合作方案", n: 0 }]);

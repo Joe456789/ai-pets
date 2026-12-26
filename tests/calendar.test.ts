@@ -84,6 +84,9 @@ describe("行事曆的內容", () => {
     const ev = calendarEvents({ ...empty(), changes: [change("ch1", "2027-02-01", "一到三個月"), change("ch2", "2026-12-01", "已經發生")], promises: [promise] }, TODAY, link);
     expect(ev.map((e) => [e.date, e.title])).toEqual([["2027-02-01", "麻糬：搬家"], ["2027-03-10", "回顧為麻糬簽的飼養承諾書"]]);
     expect(ev[1].alarmHours).toBe(9);
+    // 回顧過了：行事曆換成明年的回顧日
+    const reviewed = { ...promise, signedOn: "2025-03-10", reviewedOn: "2026-03-05" } as PromiseDoc;
+    expect(calendarEvents({ ...empty(), promises: [reviewed] }, TODAY, link).map((e) => e.date)).toEqual(["2027-03-05"]);
   });
 
   it("全部照日期排好", () => {
@@ -128,6 +131,8 @@ describe("行事曆的私人網址", () => {
     await repo.addCare({ ...care("c1", "2027-01-05"), uid: "owner", petId: pet.id });
     await repo.addCare({ ...care("c2", "2027-01-06"), uid: "owner", petId: gone.id, petName: "阿福" });
     await repo.saveRecord("owner", "麻糬", { ...rec("x", "2027-01-08", "安心動物醫院"), petId: pet.id });
+    // 離開的毛孩的承諾回顧也不放（不然一年後會出現「回顧為阿福簽的飼養承諾書」）
+    await repo.savePromise("owner", { petId: gone.id, petName: "阿福", signer: "小明", items: [], backup: null, fallbacks: [], note: "", signedOn: TODAY });
     const inv = await createInvite("owner", "小明");
     const fam = await acceptInvite(inv.id, "mom", "媽媽");
     if (!fam.ok) throw new Error(fam.error);

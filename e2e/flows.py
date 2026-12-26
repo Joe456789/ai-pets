@@ -54,8 +54,90 @@ def f_add_pet(page: Page):
     page.get_by_label("名字").fill(PET)
     page.get_by_label("種類").select_option("貓")
     page.get_by_role("button", name="儲存").click()
-    page.wait_for_url(BASE + "/me")
+    page.wait_for_url(re.compile(r"/me\?added="))
     expect(page.locator(".item", has_text=PET)).to_be_visible()
+    expect(page.get_by_text(f"已新增{PET}！")).to_be_visible()
+
+
+@flow("還沒有醫療紀錄時，可以先看示範的看診摘要（標明是虛構的）")
+def f_visit_example(page: Page):
+    pid = pet_id(page, PET)
+    page.goto(BASE + f"/pets/{pid}/records")
+    page.get_by_role("link", name="看看示範的摘要").click()
+    page.wait_for_url(re.compile(r"/pets/demo-mochi/visit$"))
+    expect(page.get_by_text("這是示範的看診摘要，資料是虛構的")).to_be_visible()
+    expect(page.get_by_role("heading", name="麻糬的看診摘要")).to_be_visible()
+    # 示範毛孩的醫療紀錄本身還是看不到
+    page.goto(BASE + "/pets/demo-mochi/records")
+    expect(page.get_by_text("找不到這個頁面")).to_be_visible()
+
+
+@flow("生活變動檢查：只有一隻毛孩不用再選，AI 暫停也拿得到清單，存下來的可以刪")
+def f_change(page: Page):
+    page.goto(BASE + "/change")
+    expect(page.get_by_text("第 1 題，共 6 題")).to_be_visible()
+    expect(page.get_by_role("heading", name=f"{PET}接下來會遇到什麼變動？")).to_be_visible()
+    page.get_by_role("button", name="搬家", exact=True).click()
+    page.get_by_role("button", name="已經發生", exact=True).click()
+    page.get_by_role("button", name="還不確定", exact=True).click()
+    page.get_by_role("button", name="家人或室友", exact=True).click()
+    page.get_by_role("button", name="有點擔心", exact=True).click()
+    page.get_by_role("button", name="看我的準備清單").click()
+    expect(page.get_by_role("heading", name=f"{PET}・搬家")).to_be_visible(timeout=30000)
+    expect(page.get_by_text("這份清單已存到你的帳號")).to_be_visible()
+    # 可以用 LINE 先問家人朋友，訊息先寫好
+    ask = page.get_by_role("link", name="用 LINE 先問問家人朋友").get_attribute("href") or ""
+    assert "line.me/R/share" in ask and "%E6%90%AC%E5%AE%B6" in ask, ask  # 「搬家」
+    # 回到生活變動檢查，上面列出存過的清單
+    page.goto(BASE + "/change")
+    expect(page.locator("a[href^='/change/']", has_text=f"{PET}・搬家")).to_be_visible()
+    # 存下來的清單可以刪掉，刪完回「我的毛孩」
+    page.goto(BASE + "/me")
+    page.locator("a[href^='/change/']", has_text="搬家").first.click()
+    page.wait_for_url(re.compile(r"/change/[0-9a-f-]{36}$"))
+    page.once("dialog", lambda d: d.accept())
+    page.get_by_role("button", name="刪除這份準備清單").click()
+    page.wait_for_url(BASE + "/me")
+    expect(page.locator("a[href^='/change/']", has_text="搬家")).to_have_count(0)
+
+
+@flow("飼養前評估（登入）：報告存到帳號，第二次會跟上次比，可以刪除")
+def f_assess(page: Page):
+    def take(fund: str):
+        page.goto(BASE + "/assess")
+        answers = ["貓", "4～8 小時", "1 小時以上", "很少", "4,000～6,000 元", fund, "自有住宅", "公寓或大樓",
+                   None, "沒有", None, "養過貓或狗", "家人或室友", "應該可以", "想了很久"]
+        for a in answers:
+            if a is None:
+                page.locator(".choices .btn.primary").click()
+            else:
+                page.get_by_role("button", name=a, exact=True).click()
+        page.get_by_role("button", name="看我的評估報告").click()
+        expect(page.get_by_text("這份報告已存到你的帳號")).to_be_visible(timeout=20000)
+    take("沒有")
+    expect(page.locator(".readiness-change")).to_have_count(0)
+    # 回到評估頁，上面先放上次的結果
+    page.goto(BASE + "/assess")
+    expect(page.get_by_text(re.compile(r"上次是 \d+ 分"))).to_be_visible()
+    # 存了預備金再做一次：看得到比上次多了幾分
+    take("1～3 萬元")
+    expect(page.locator(".readiness-change.up")).to_contain_text("比上次")
+    expect(page.locator(".readiness-change.up")).to_contain_text("多了")
+    shot(page, "assess-again")
+    # 可以用 LINE 和一起住的人討論：分數和評估網址都在訊息裡
+    talk = page.get_by_role("link", name=re.compile("用 LINE 和一起住的人討論")).get_attribute("href") or ""
+    assert "line.me/R/share" in talk and "%2Fassess" in talk, talk
+    page.goto(BASE + "/me")
+    expect(page.locator(".score-diff.up").first).to_contain_text("比上次 +")
+    page.locator("a[href^='/assess/']").filter(has_not_text="評估的依據").first.click()
+    page.wait_for_url(re.compile(r"/assess/[0-9a-f-]{36}$"))
+    expect(page.locator(".readiness-change.up")).to_contain_text("多了")
+    url = page.url
+    page.once("dialog", lambda d: d.accept())
+    page.get_by_role("button", name="刪除這份評估").click()
+    page.wait_for_url(BASE + "/me")
+    page.goto(url)
+    expect(page.get_by_role("heading", name="找不到這個頁面")).to_be_visible()
 
 
 @flow("簽飼養承諾書（登入）")
@@ -73,9 +155,28 @@ def f_promise(page: Page):
     expect(page.get_by_text(f"我會照顧{PET}一輩子")).to_be_visible()
     expect(page.get_by_text("已經說好")).to_be_visible()
     shot(page, "promise")
+    # 情況變了可以重新簽
+    expect(page.get_by_role("heading", name="情況變了嗎？")).to_be_visible()
     # 回清單看得到
     page.goto(BASE + "/promise")
     expect(page.locator(".item", has_text=PET)).to_be_visible()
+
+
+@flow("還沒養時簽的承諾書，接回家後可以連到牠")
+def f_promise_link(page: Page):
+    page.goto(BASE + "/promise")
+    page.get_by_role("button", name="還沒養，給未來的毛孩").click()
+    page.get_by_role("checkbox", name="我有可以託付的人").uncheck()
+    page.get_by_label("簽名（打上你的名字）").fill("測試飼主")
+    page.get_by_role("button", name="簽下承諾").click()
+    page.wait_for_url(re.compile(r"/promise/[0-9a-f-]{36}$"))
+    url = page.url
+    page.goto(BASE + "/me")
+    page.get_by_text("把承諾書連到你的毛孩").click()
+    page.wait_for_url(url)
+    page.get_by_role("button", name=f"這是給{PET}的").click()
+    expect(page.get_by_text(f"我會照顧{PET}一輩子")).to_be_visible()
+    expect(page.get_by_role("heading", name="已經接牠回家了嗎？")).to_have_count(0)
 
 
 @flow("承諾書少勾核心條文不能簽")
@@ -103,6 +204,10 @@ def f_prepare(page: Page):
     expect(page.get_by_role("button", name="大型", exact=True)).to_have_attribute("aria-pressed", "true")
     expect(page.locator("label.prep-item", has_text="請房東書面同意").locator("input")).to_be_checked(checked=want)
     expect(page.get_by_text("儲存中…")).to_have_count(0)
+    # 傳給家人分工：勾過的就不在訊息裡
+    import urllib.parse
+    msg = urllib.parse.unquote(page.get_by_role("link", name="用 LINE 和家人分工").get_attribute("href").split("text=")[1])
+    assert ("請房東書面同意" in msg) != want, msg
     shot(page, "prepare")
 
 
@@ -136,19 +241,41 @@ def f_record_photo(page: Page):
     shot(page, "record-manual")
 
 
-@flow("醫療紀錄：不拍照自己填，填空的不能存")
+@flow("醫療紀錄：不拍照自己填、可以修改；回診日會出現在照顧日曆")
 def f_record_blank(page: Page):
     pid = pet_id(page, PET)
     page.goto(BASE + f"/pets/{pid}/records")
     page.get_by_role("button", name="不拍照，自己填一筆").click()
     page.get_by_role("button", name="存檔", exact=True).click()
     expect(page.get_by_text("請至少填看診日期")).to_be_visible()
+    page.get_by_label("看診日期").fill("2099-01-01")
+    page.get_by_role("button", name="存檔", exact=True).click()
+    expect(page.get_by_text("看診日期不能是未來")).to_be_visible()
+    page.get_by_label("看診日期").fill("")
     page.get_by_label("醫院").fill("測試動物醫院")
     page.get_by_label("藥品（一行一個，「藥名：用法」）").fill("心絲蟲預防藥：每月一次")
     page.get_by_role("button", name="存檔", exact=True).click()
     rec = page.locator("article.rec", has_text="心絲蟲預防藥")
     expect(rec).to_contain_text("自己填的紀錄")
     expect(rec).to_contain_text("測試動物醫院")
+    # 打錯字可以改：醫院名稱改掉、補上金額
+    rec.get_by_role("button", name="修改").click()
+    rec.get_by_label("醫院").fill("測試第二動物醫院")
+    rec.get_by_label("金額（元）").fill("350")
+    rec.get_by_role("button", name="存檔", exact=True).click()
+    rec = page.locator("article.rec", has_text="心絲蟲預防藥")
+    expect(rec).to_contain_text("測試第二動物醫院")
+    expect(rec).to_contain_text("350 元")
+    # 補上回診日：照顧日曆的「接下來的回診」會出現
+    import datetime
+    follow = (datetime.date.today() + datetime.timedelta(days=20)).isoformat()
+    rec.get_by_role("button", name="修改").click()
+    rec.get_by_label("回診日期（選填，前一天用 LINE 提醒你）").fill(follow)
+    rec.get_by_role("button", name="存檔", exact=True).click()
+    expect(page.locator("article.rec", has_text="心絲蟲預防藥")).to_contain_text("回診")
+    page.goto(BASE + "/care")
+    expect(page.get_by_role("heading", name="接下來的回診")).to_be_visible()
+    expect(page.locator(".item", has_text=f"{PET}回診")).to_contain_text("測試第二動物醫院")
 
 
 @flow("看診摘要：紀錄和用藥整理成一頁，想問醫生的事會留著")
@@ -209,6 +336,35 @@ def f_calendar(page: Page):
     assert page.request.get(f"{BASE}/api/cal/{token}.ics").status == 200
 
 
+@flow("照顧項目：可以改完成日期、改間隔；斷線時有提示")
+def f_care_done_date(page: Page):
+    page.goto(BASE + "/care")
+    item = page.locator(".item", has_text="測試驅蟲").filter(has_text=PET).first
+    item.get_by_role("button", name="改日期").click()
+    item.get_by_label("哪一天做的").fill("2026-11-30")
+    item.get_by_role("button", name="記下").click()
+    expect(item.get_by_text("比上次（2026/12/01）還早")).to_be_visible()
+    item.get_by_label("哪一天做的").fill("2026-12-20")
+    item.get_by_role("button", name="記下").click()
+    expect(page.locator(".item", has_text="測試驅蟲").filter(has_text="上次 2026/12/20")).to_be_visible()
+    expect(page.locator(".item", has_text="測試驅蟲").get_by_text("記下了，下次是")).to_be_visible()
+    # 獸醫說這種藥三個月一次：改間隔
+    item = page.locator(".item", has_text="測試驅蟲").filter(has_text=PET).first
+    item.get_by_role("button", name="修改").click()
+    item.get_by_label("每幾個月").fill("3")
+    item.get_by_role("button", name="存檔").click()
+    expect(page.locator(".item", has_text="測試驅蟲").filter(has_text="每 3 個月")).to_be_visible()
+    # 手機網路斷掉時按「完成了」：顯示看得懂的訊息，不會整頁變成錯誤畫面
+    item = page.locator(".item", has_text="測試驅蟲").filter(has_text=PET).first
+    page.context.set_offline(True)
+    try:
+        item.get_by_role("button", name="完成了").click()
+        expect(item.get_by_text("連線不穩，沒有送出")).to_be_visible()
+    finally:
+        page.context.set_offline(False)
+    expect(page.get_by_role("heading", name="照顧日曆")).to_be_visible()
+
+
 @flow("家人共同照顧：邀請、加入、看得到、移除")
 def f_family(page: Page):
     page.goto(BASE + "/family")
@@ -237,6 +393,10 @@ def f_family(page: Page):
         # 同一個連結再打開：已經加入，直接帶過去
         fp.goto(url)
         expect(fp.get_by_text("你已經在一起照顧了")).to_be_visible()
+        # 飼主的 LINE 收到「家人加入了」（離線模式寫進本機寄件匣）
+        page.goto(BASE + "/dev/outbox")
+        expect(page.locator("main")).to_contain_text("加入了家人共同照顧")
+        page.goto(BASE + "/family")
         # 家人在「我的毛孩」也看得到
         fp.goto(BASE + "/me")
         expect(fp.get_by_text("本機測試飼主的毛孩")).to_be_visible()
@@ -261,6 +421,17 @@ def f_family(page: Page):
         fctx.close()
 
 
+@flow("還沒有紀念的人可以先看示範的 3D 紀念（標明是虛構的）")
+def f_memorial_example(page: Page):
+    page.goto(BASE + "/memorial")
+    page.get_by_text("先看看完成的樣子").click()
+    page.wait_for_url(re.compile(r"/memorial/demo-memorial-afu$"))
+    expect(page.get_by_text("這是示範用的 3D 紀念，資料是虛構的")).to_be_visible()
+    page.get_by_role("link", name="打開鏡頭，讓阿福陪你").click()
+    page.wait_for_url(re.compile(r"/memorial/demo-memorial-afu/ar$"))
+    expect(page.get_by_role("button", name="打開鏡頭")).to_be_visible()
+
+
 @flow("營運數據看得到自己剛建立的資料")
 def f_ops(page: Page):
     page.goto(BASE + "/ops")
@@ -268,6 +439,23 @@ def f_ops(page: Page):
     expect(funnel.locator(".meter", has_text="新增了毛孩")).to_contain_text("1")
     expect(page.get_by_text("示範帳號")).to_be_visible()
     shot(page, "ops")
+
+
+@flow("小學堂的主動推播可以關掉、再打開")
+def f_lesson_off(page: Page):
+    page.goto(BASE + "/me")
+    row = page.locator(".row", has_text="LINE 小學堂推播")
+    expect(row).to_contain_text("每月一課")
+    row.get_by_role("button", name="不要主動推").click()
+    expect(row).to_contain_text("已關閉")
+    page.reload()
+    expect(page.locator(".row", has_text="LINE 小學堂推播")).to_contain_text("已關閉")
+    # 小學堂頁也說得出怎麼重新開啟
+    page.goto(BASE + "/learn")
+    expect(page.get_by_text("你已經關掉 LINE 主動推課")).to_be_visible()
+    page.goto(BASE + "/me")
+    page.locator(".row", has_text="LINE 小學堂推播").get_by_role("button", name="重新開啟").click()
+    expect(page.locator(".row", has_text="LINE 小學堂推播")).to_contain_text("每月一課")
 
 
 @flow("下載我的資料")
@@ -280,6 +468,34 @@ def f_export(page: Page):
     assert data["owner"]["uid"] == "dev-owner", data["owner"]
     assert any(p["name"] == PET for p in data["pets"]), "下載的資料裡沒有測試毛孩"
     assert "shareToken" not in json.dumps(data), "不該包含分享連結的密碼"
+
+
+@flow("毛孩離開了：選離開的日子，照顧提醒取消，接著建立紀念")
+def f_passed(page: Page):
+    # 另外建一隻（名字也是「測試＋6 位數」，最後會一起刪掉），不影響前面的流程
+    name = f"測試{(int(STAMP) + 1) % 1000000:06d}"
+    page.goto(BASE + "/pets/new")
+    page.get_by_label("名字").fill(name)
+    page.get_by_role("button", name="儲存").click()
+    page.wait_for_url(re.compile(r"/me\?added="))
+    pid = pet_id(page, name)
+    page.goto(BASE + "/care")
+    page.get_by_label("哪一隻").select_option(label=name)
+    page.get_by_role("button", name=re.compile("體內外寄生蟲預防")).click()
+    page.get_by_label("上次做的日期").fill("2026-11-20")
+    page.get_by_role("button", name="加入", exact=True).click()
+    expect(page.locator(".care-item", has_text=name)).to_have_count(1)
+    page.goto(BASE + f"/pets/{pid}")
+    page.get_by_label("狀態").select_option("已離開")
+    page.get_by_label("離開的日子").fill("2026-12-01")
+    page.get_by_role("button", name="儲存").click()
+    page.wait_for_url(re.compile(rf"/memorial/new\?pet={pid}"))
+    page.goto(BASE + "/care")
+    expect(page.locator(".care-item", has_text=name)).to_have_count(0)
+    page.goto(BASE + f"/pets/{pid}")
+    expect(page.get_by_label("離開的日子")).to_have_value("2026-12-01")
+    page.goto(BASE + "/memorial")
+    expect(page.get_by_role("link", name=f"為{name}建立紀念")).to_be_visible()
 
 
 @flow("刪除測試毛孩")
@@ -313,7 +529,7 @@ def f_delete_account(page: Page):
     # 再登入是全新的帳號：沒有毛孩、沒有準備清單
     page.request.post(BASE + "/api/auth/dev")
     page.goto(BASE + "/me")
-    expect(page.get_by_text("還沒有毛孩")).to_be_visible()
+    expect(page.get_by_role("heading", name="從這裡開始")).to_be_visible()
     expect(page.get_by_text("接回家前、第一週、第一個月要做的事和花費")).to_be_visible()
 
 

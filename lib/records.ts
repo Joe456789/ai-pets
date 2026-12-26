@@ -1,5 +1,6 @@
 import { findBannedClaim } from "@/lib/ai/guard";
 import type { PetDoc, RecordDoc, RecordDraft } from "@/lib/types";
+import { taipeiDate } from "@/lib/time";
 
 /** 把各種寫法的日期（2026/3/5、115.03.05、2026年3月5日）整理成 2026-03-05；看不懂就回空字串。 */
 export function normalizeDate(s: string) {
@@ -86,8 +87,8 @@ export function ageYears(pet: Pick<PetDoc, "birth">, now = new Date()) {
  * 老年（狗 8 歲、貓 10 歲以上）再多 30%，最少每月 500 元。這是規則算出來的建議，不是保險精算。
  */
 export function monthlyReserve(pet: Pick<PetDoc, "kind" | "birth">, records: RecordDoc[], now = new Date()) {
-  const yearAgo = new Date(now.getTime() - 365 * 864e5).toISOString().slice(0, 10);
-  const lastYear = records.filter((r) => (r.visitDate || r.createdAt.slice(0, 10)) >= yearAgo).reduce((s, r) => s + (r.total ?? 0), 0);
+  const yearAgo = taipeiDate(new Date(now.getTime() - 365 * 864e5));
+  const lastYear = records.filter((r) => (r.visitDate || taipeiDate(r.createdAt)) >= yearAgo).reduce((s, r) => s + (r.total ?? 0), 0);
   const age = ageYears(pet, now);
   const senior = age !== null && age >= (pet.kind === "貓" ? 10 : 8);
   const base = (lastYear * 1.5) / 12;

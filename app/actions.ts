@@ -17,11 +17,12 @@ import { tributeTemplate } from "@/lib/tribute";
 import { deleteOwner } from "@/lib/account";
 import { acceptInvite, createInvite, FAMILY_MAX, isFamily, listFamily, removeFamily } from "@/lib/family";
 import { calTokenFor, resetCalToken } from "@/lib/calendar";
+import { notifyFamilyJoined } from "@/lib/line/handler";
 import { liffUrl } from "@/lib/line/messages";
 import { INTERESTS, type Interest } from "@/lib/plans";
 import { buildPrepare, cleanDone } from "@/lib/prepare";
 import { cleanPromise, reviewDate } from "@/lib/promise";
-import { assessReadiness, costProfileOf } from "@/lib/readiness";
+import { assessReadiness, compareReadiness, costProfileOf, type ReadinessChange } from "@/lib/readiness";
 import { cleanDraft, fieldsToDraft, type RecordFields } from "@/lib/records";
 import * as repo from "@/lib/repo";
 import { nowIso, taipeiDate } from "@/lib/time";
@@ -55,7 +56,7 @@ const answersSchema = z.object({
   why: z.string().max(300).optional(),
 }) satisfies z.ZodType<AssessAnswers>;
 
-export type AssessResponse = { result: ReadinessResult; cost: LifetimeCost; report: AssessReport | null; aiError: string; savedId: string | null; prepareQs: string };
+export type AssessResponse = { result: ReadinessResult; cost: LifetimeCost; report: AssessReport | null; aiError: string; savedId: string | null; prepareQs: string; change: ReadinessChange | null };
 
 export async function assessAction(input: AssessAnswers): Promise<Result<AssessResponse>> {
   const parsed = answersSchema.safeParse(input);
@@ -74,8 +75,14 @@ export async function assessAction(input: AssessAnswers): Promise<Result<AssessR
     report = ruleReport(answers, result, cost);
   }
   let savedId: string | null = null;
-  if (uid && !repo.isDemo(uid)) savedId = (await repo.saveAssessment(uid, { answers, result, report })).id;
-  return { ok: true, data: { result, cost, report, aiError, savedId, prepareQs: prepareQuery(prepareFromAssess(answers, result)) } };
+  let change: ReadinessChange | null = null;
+  if (uid && !repo.isDemo(uid)) {
+    // 做過的話，跟上一次比哪裡變了（存檔前先拿上一份）
+    const prev = (await repo.listAssessments(uid))[0];
+    if (prev) change = compareReadiness(prev, result);
+    savedId = (await repo.saveAssessment(uid, { answers, result, report })).id;
+  }
+  return { ok: true, data: { result, cost, report, aiError, savedId, prepareQs: prepareQuery(prepareFromAssess(answers, result)), change } };
 }
 
 /* 生活變動檢查：沒登入也能做；登入（非示範）會存起來，有填日期就在前幾天用 LINE 提醒。 */
@@ -165,9 +172,86 @@ export async function savePromiseAction(input: z.input<typeof promiseSchema>): P
       id: `pro-${doc.id}`, uid: writer, petId: doc.petId, petName: doc.petName, date: reviewDate(today), sent: false, kind: "承諾回顧", path: `/promise/${doc.id}`,
       text: `明天是你為${doc.petName}簽下飼養承諾書滿一年的日子。花一分鐘回來看看：緊急照顧人和備案還適用嗎？`,
     });
+    await repo.retireOlderPromiseReminders(writer, doc);
     revalidatePath("/me");
     revalidatePath("/promise");
     return { ok: true, data: { doc, savedId: doc.id } };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** 每年回顧一次：看過了、內容都還適用。記下今天，明年同一天前再提醒一次（只提醒每隻毛孩最新的那份）。 */
+export async function reviewPromiseAction(id: string): Promise<Result<string>> {
+  try {
+    const uid = await requireWriter();
+    const p = await repo.getPromise(uid, id);
+    if (!p) return { ok: false, error: "找不到這份承諾書" };
+    if (p.petId && (await repo.getPet(uid, p.petId))?.status === "已離開") return { ok: false, error: `${p.petName}已經離開了，這份承諾不用再回顧` };
+    const today = taipeiDate();
+    await repo.reviewPromise(uid, id, today);
+    const next = reviewDate(today);
+    await repo.addReminder({
+      id: `pro-${p.id}`, uid, petId: p.petId, petName: p.petName, date: next, sent: false, kind: "承諾回顧", path: `/promise/${p.id}`,
+      text: `明天是你為${p.petName}回顧飼養承諾書滿一年的日子。花一分鐘回來看看：緊急照顧人和備案還適用嗎？`,
+    });
+    await repo.retireOlderPromiseReminders(uid, p);
+    revalidatePath(`/promise/${id}`);
+    revalidatePath("/me");
+    return { ok: true, data: `已記下這次回顧。下次是 ${next.replaceAll("-", "/")}，前一天會用 LINE 提醒你。` };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function linkPromiseAction(id: string, petId: string): Promise<Result> {
+  try {
+    const uid = await requireWriter();
+    const [p, pet] = await Promise.all([repo.getPromise(uid, id), repo.getPet(uid, petId)]);
+    if (!p) return { ok: false, error: "找不到這份承諾書" };
+    if (!pet || pet.status !== "在世") return { ok: false, error: "找不到這隻毛孩" };
+    if (p.petId) return { ok: false, error: "這份承諾書已經是給別的毛孩的" };
+    await repo.linkPromiseToPet(uid, id, pet);
+    revalidatePath(`/promise/${id}`);
+    revalidatePath("/promise");
+    revalidatePath("/me");
+    return { ok: true, data: undefined };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** 關掉或打開小學堂的主動推播（照顧和回診提醒不受影響）。 */
+export async function setLessonOffAction(off: boolean): Promise<Result> {
+  try {
+    const uid = await requireWriter();
+    await repo.setLessonOff(uid, off);
+    revalidatePath("/me");
+    return { ok: true, data: undefined };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function deleteChangeAction(id: string): Promise<Result> {
+  try {
+    const uid = await requireWriter();
+    if (!(await repo.getChange(uid, id))) return { ok: false, error: "找不到這份準備清單" };
+    await repo.deleteChange(uid, id);
+    revalidatePath("/me");
+    return { ok: true, data: undefined };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function deleteAssessmentAction(id: string): Promise<Result> {
+  try {
+    const uid = await requireWriter();
+    if (!(await repo.getAssessment(uid, id))) return { ok: false, error: "找不到這份評估" };
+    await repo.deleteAssessment(uid, id);
+    revalidatePath("/me");
+    return { ok: true, data: undefined };
   } catch (e) {
     return fail(e);
   }
@@ -247,6 +331,13 @@ async function photoFrom(uid: string, f: FormDataEntryValue | null) {
   return savePhoto(uid, Buffer.from(await f.arrayBuffer()));
 }
 
+/** 離開的日子：表單選的那天（台灣中午，避免時區跨日）；沒選或不合理就沿用原本的，再沒有就是現在。 */
+function passedAtFrom(v: FormDataEntryValue | null, cur?: string) {
+  const d = String(v ?? "");
+  if (/^\d{4}-\d{2}-\d{2}$/.test(d) && d <= taipeiDate() && d >= "1990-01-01") return new Date(`${d}T12:00:00+08:00`).toISOString();
+  return cur ?? nowIso();
+}
+
 export async function savePetAction(form: FormData): Promise<Result<string>> {
   try {
     const uid = await requireWriter();
@@ -256,6 +347,7 @@ export async function savePetAction(form: FormData): Promise<Result<string>> {
     const size = (["小型", "中型", "大型"] as const).find((s) => s === form.get("size"));
     const sex = (["公", "母"] as const).find((s) => s === form.get("sex")) ?? "";
     const birth = /^\d{4}-\d{2}$/.test(String(form.get("birth") ?? "")) ? String(form.get("birth")) : "";
+    if (birth && birth > taipeiDate().slice(0, 7)) return { ok: false, error: "出生年月不能是未來" };
     const passed = form.get("status") === "已離開";
     const id = String(form.get("id") ?? "") || undefined;
     const cur = id ? await repo.getPet(uid, id) : null;
@@ -270,9 +362,9 @@ export async function savePetAction(form: FormData): Promise<Result<string>> {
       neutered: passed ? cur?.neutered : form.get("neutered") === "on",
       chipped: passed ? cur?.chipped : form.get("chipped") === "on",
       status: passed ? "已離開" : "在世",
-      passedAt: passed ? (cur?.passedAt ?? nowIso()) : undefined,
+      passedAt: passed ? passedAtFrom(form.get("passedOn"), cur?.passedAt) : undefined,
     } as Omit<PetDoc, "id" | "createdAt">);
-    if (passed) await repo.deleteCareForPet(uid, pet.id);
+    if (passed) await repo.retirePet(uid, pet.id);
     else if (cur && cur.name !== name) for (const c of await repo.listCare(uid)) if (c.petId === pet.id) await repo.saveCareName(c.id, name);
     revalidatePath("/me");
     return { ok: true, data: pet.id };
@@ -343,14 +435,36 @@ async function ownCare(id: string) {
   return c;
 }
 
-export async function completeCareAction(id: string): Promise<Result<string>> {
+export async function completeCareAction(id: string, doneOn?: string): Promise<Result<string>> {
   try {
     // 一起照顧的家人也可以按「完成了」（誰做的都算）
     const uid = await requireWriter();
     const c = await repo.getCare(id);
     if (!c || (c.uid !== uid && !(await isFamily(c.uid, uid)))) throw new Error("找不到這個項目");
-    if (c.lastDone === taipeiDate()) return { ok: true, data: c.nextDue };
-    const next = await repo.completeCare(id);
+    // 前幾天做的、今天才記：可以選做的那天，下次從那天算（不能是未來，也不能早於上次）
+    const today = taipeiDate();
+    const day = doneOn ?? today;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { ok: false, error: "日期看不懂，請重新選一次" };
+    if (day > today) return { ok: false, error: "完成的日期不能是未來" };
+    if (c.lastDone && day < c.lastDone) return { ok: false, error: `比上次（${c.lastDone.replaceAll("-", "/")}）還早，請選上次之後的日子` };
+    if (c.lastDone === day) return { ok: true, data: c.nextDue };
+    const next = await repo.completeCare(id, day);
+    revalidatePath("/care");
+    revalidatePath("/me");
+    return { ok: true, data: next?.nextDue ?? "" };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+const careEditSchema = z.object({ label: z.string().trim().min(1).max(20), everyMonths: z.number().int().min(1).max(36) });
+
+export async function editCareAction(id: string, input: z.input<typeof careEditSchema>): Promise<Result<string>> {
+  try {
+    await ownCare(id);
+    const p = careEditSchema.safeParse(input);
+    if (!p.success) return { ok: false, error: "請填好項目名稱，間隔是 1～36 個月" };
+    const next = await repo.updateCare(id, p.data);
     revalidatePath("/care");
     revalidatePath("/me");
     return { ok: true, data: next?.nextDue ?? "" };
@@ -400,6 +514,8 @@ function draftOf(input: unknown, keepTerms: RecordDraft["terms"] = []): RecordDr
   if (!p.success) return "內容太長或格式不對，請檢查一下";
   const d = fieldsToDraft(p.data, keepTerms);
   if (!d.visitDate && !d.items.length && !d.meds.length) return "請至少填看診日期，或一個項目、藥品";
+  if (d.visitDate && d.visitDate > taipeiDate()) return "看診日期不能是未來，請檢查一下";
+  if (d.visitDate && d.followUp && d.followUp < d.visitDate) return "回診日期要在看診日期之後";
   return d;
 }
 
@@ -485,6 +601,26 @@ export async function addRecordAction(petId: string, fields: RecordFields): Prom
   }
 }
 
+/** 修改一筆紀錄（看錯、打錯字、補金額）。名詞說明保留。 */
+export async function editRecordAction(id: string, fields: RecordFields): Promise<Result> {
+  try {
+    const uid = await requireWriter();
+    const rec = await repo.getRecord(uid, id);
+    if (!rec) return { ok: false, error: "找不到這筆紀錄" };
+    const pet = await repo.getPet(uid, rec.petId);
+    if (!pet) return { ok: false, error: "找不到這隻毛孩" };
+    const d = draftOf(fields, rec.terms);
+    if (typeof d === "string") return { ok: false, error: d };
+    await repo.updateRecord(uid, pet.name, id, d);
+    revalidatePath(`/pets/${pet.id}/records`);
+    revalidatePath(`/pets/${pet.id}/visit`);
+    revalidatePath("/me");
+    return { ok: true, data: undefined };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
 /* 紀念與告別 */
 const HEIGHT: Record<string, number> = { 貓: 25, 小型: 30, 中型: 50, 大型: 65 };
 
@@ -498,10 +634,12 @@ export async function createMemorialAction(form: FormData): Promise<Result<strin
     const uid = await requireWriter();
     const pet = await repo.getPet(uid, String(form.get("petId") ?? ""));
     if (!pet) return { ok: false, error: "請先選擇毛孩" };
+    // 還在世的毛孩：建立紀念會把牠標成已離開，要明確確認過（按錯的話照顧提醒會全部取消）
+    if (pet.status === "在世" && form.get("confirmPassed") !== "1") return { ok: false, error: `${pet.name}還在世。牠還在的話，請用「幫牠留下 3D」；已經離開了，請先勾選確認。` };
     const memories = String(form.get("memories") ?? "").trim().slice(0, 1200);
     const passed = async () => {
       if (pet.status !== "已離開") await repo.savePet(uid, { ...pet, status: "已離開", passedAt: nowIso() });
-      await repo.deleteCareForPet(uid, pet.id);
+      await repo.retirePet(uid, pet.id);
       revalidatePath("/memorial");
     };
     // 牠還在時已經留下 3D：直接轉成紀念，不用重新上傳照片
@@ -722,8 +860,11 @@ export async function createInviteAction(): Promise<Result<{ url: string; expire
 export async function acceptInviteAction(token: string): Promise<Result<string>> {
   try {
     const uid = await requireWriter();
-    const r = await acceptInvite(token, uid, (await repo.getOwner(uid))?.displayName ?? "");
+    const me = await repo.getOwner(uid);
+    const r = await acceptInvite(token, uid, me?.displayName ?? "");
     if (!r.ok) return { ok: false, error: r.error };
+    // 第一次加入才通知飼主（同一個人重複打開連結不會一直通知）
+    if (r.isNew) await notifyFamilyJoined(r.family.ownerUid, r.family.memberName);
     revalidatePath("/me");
     revalidatePath("/family");
     return { ok: true, data: r.family.id };

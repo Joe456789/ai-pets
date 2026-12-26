@@ -2,10 +2,20 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { savePrepareAction } from "@/app/actions";
+import { callAction } from "@/lib/callAction";
 import { PrintButton } from "@/components/PrintButton";
-import { buildPrepare, PHASES, type PrepareAnswers } from "@/lib/prepare";
+import { buildPrepare, PHASES, type PrepareAnswers, type PreparePlan } from "@/lib/prepare";
 
 const money = ([lo, hi]: [number, number]) => (lo === hi ? `${lo.toLocaleString()} 元` : `${lo.toLocaleString()}～${hi.toLocaleString()} 元`);
+/** 傳給一起住的人：還沒做的事（照階段排，最多 6 件）和要準備的錢，大家一起分工。 */
+export function prepShareText(a: PrepareAnswers, plan: PreparePlan, done: string[]) {
+  const left = plan.items.filter((x) => !done.includes(x.key));
+  const who = a.kind === "狗" ? "狗狗" : "貓咪";
+  const head = left.length ? `接${who}回家前，我們還有 ${left.length} 件事要準備：` : `接${who}回家的準備都做完了！`;
+  const list = left.slice(0, 6).map((x) => `・${x.text}`).join("\n") + (left.length > 6 ? `\n…還有 ${left.length - 6} 件` : "");
+  return [head + (list ? `\n${list}` : ""), `開始養大約要 ${money(plan.setup)}，之後每月約 ${plan.monthly.toLocaleString()} 元。誰可以幫忙哪一件？`].join("\n\n");
+}
+
 const DEFAULT: PrepareAnswers = { kind: "貓", age: "成年", home: "公寓或大樓", rent: false, kids: false, otherPets: false };
 
 /** 養前準備清單：上面選條件，下面馬上出清單；登入的人勾選會自動存起來。 */
@@ -24,7 +34,7 @@ export function PrepareForm({ initial, initialDone, canSave }: { initial?: Prepa
     if (!canSave || now === last.current) return;
     setSaved("saving");
     const t = setTimeout(() => start(async () => {
-      const r = await savePrepareAction(a, done);
+      const r = await callAction(() => savePrepareAction(a, done));
       if (r.ok) last.current = now;
       setSaved(r.ok ? "saved" : r.error);
     }), 600);
@@ -68,12 +78,16 @@ export function PrepareForm({ initial, initialDone, canSave }: { initial?: Prepa
         <p className="tiny" style={{ marginTop: 8 }}>依台灣常見市價粗估，實際依地區、品種和個體狀況不同。想看一輩子的花費，可以做<Link href="/assess">飼養前評估</Link>。</p>
       </section>
 
-      <section className="card stack">
+      <section className="card stack prep-card">
         <div className="row between">
           <h2 style={{ margin: 0 }}>準備清單</h2>
           <span className="small muted">完成 {doneCount}／{plan.items.length}</span>
         </div>
         <div className="quiz-progress" aria-hidden><span style={{ width: `${(doneCount / plan.items.length) * 100}%` }} /></div>
+        {/* 全部勾完：下一步是接牠回家、新增到「我的毛孩」 */}
+        {doneCount === plan.items.length && (
+          <p className="ok-box small" style={{ margin: 0 }}>準備都做完了！接牠回家以後，記得在「我的毛孩」<Link href="/pets/new">新增牠</Link>，設好驅蟲、疫苗提醒；也可以簽一份<Link href="/promise">飼養承諾書</Link>。</p>
+        )}
         {PHASES.map((ph) => {
           const list = plan.items.filter((x) => x.phase === ph);
           if (!list.length) return null;
@@ -87,7 +101,7 @@ export function PrepareForm({ initial, initialDone, canSave }: { initial?: Prepa
                     {x.text}
                     {x.cost && <span className="tiny">　約 {money(x.cost)}</span>}
                     {x.why && <><br /><span className="tiny">{x.why}</span></>}
-                    {x.link && <><br /><Link className="small no-print" href={x.link.href}>{x.link.label} →</Link></>}
+                    {x.link && <><br /><Link className="small no-print prep-link" href={x.link.href}>{x.link.label} →</Link></>}
                   </span>
                 </label>
               ))}
@@ -98,6 +112,7 @@ export function PrepareForm({ initial, initialDone, canSave }: { initial?: Prepa
 
       <div className="row no-print">
         <PrintButton />
+        <a className="btn small" target="_blank" rel="noreferrer" href={`https://line.me/R/share?text=${encodeURIComponent(prepShareText(a, plan, done))}`}>用 LINE 和家人分工</a>
         <span className="small muted" role="status">
           {canSave ? (saved === "saving" ? "儲存中…" : saved === "saved" ? "已存到你的帳號" : saved ? saved : "勾選會自動存到你的帳號") : "登入後勾選會自動存起來；現在也可以先列印。"}
         </span>

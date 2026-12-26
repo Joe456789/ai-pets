@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { PageHead } from "@/components/ui";
 
-export const metadata = { title: "隱私權政策｜從此有你" };
+export const metadata = { title: "隱私權政策" };
 
-const UPDATED = "2026-12-25";
+const UPDATED = "2026-12-26";
 
 /** 隱私權政策：依個人資料保護法第 8 條要告知的事項，用白話寫。 */
 export default function PrivacyPage() {
@@ -26,7 +26,7 @@ export default function PrivacyPage() {
 
         <h2>用來做什麼</h2>
         <ul>
-          <li>提供評估報告、照顧提醒（LINE 訊息）、醫療紀錄整理、小學堂推課和 3D 紀念。</li>
+          <li>提供評估報告、照顧提醒（LINE 訊息）、醫療紀錄整理、小學堂推課和 3D 紀念。不想收到主動推的課，可以在「我的毛孩」的帳號與隱私關掉，或在 LINE 打「不要推小學堂」；照顧和回診提醒照常。</li>
           <li>算出不含任何個人內容的統計（例如多少人簽了承諾書），用來改善服務；給合作單位的也只有匿名統計。</li>
         </ul>
 
@@ -42,6 +42,8 @@ export default function PrivacyPage() {
 
         <h2>分享連結</h2>
         <p>3D 紀念頁可以開分享連結，拿到連結的人都看得到那一頁（照片、3D 和你確認過的紀念文）。你可以隨時在紀念頁按「關閉分享」，舊的連結就打不開了。</p>
+        <p>評估報告、準備清單、承諾書和生活變動清單上的「用 LINE 傳…」按鈕，只會把頁面上先寫好的那段話交給 LINE，由你在 LINE 裡選要傳給誰、看過再送出；我們不會自己傳，也不會附上其他資料。</p>
+        <p>家人用邀請連結加入「家人共同照顧」時，會用 LINE 通知你（內容是家人在 LINE 上的名字）。</p>
 
         <h2>存多久</h2>
         <p>一直存到你刪除為止。刪除單筆資料、刪除毛孩或刪除帳號時，資料和檔案會馬上從資料庫和檔案儲存移除。登入用的 Cookie 只有一個，用來記得你登入了，沒有追蹤或廣告 Cookie。</p>

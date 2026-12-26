@@ -4,6 +4,8 @@ import { currentUid } from "@/lib/auth";
 import { INTERESTS, PLANS, type Interest } from "@/lib/plans";
 import { isDemo } from "@/lib/repo";
 
+export const metadata = { title: "方案" };
+
 export const dynamic = "force-dynamic";
 
 /** 方案與收費：跟終養不棄養直接有關的功能永遠免費；家庭多人使用和 3D 紀念這類有額外成本的才收費。付費還沒開放，先收等候名單。 */

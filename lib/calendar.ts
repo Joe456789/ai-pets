@@ -3,7 +3,7 @@ import { getDb } from "@/lib/db";
 import { listCaring } from "@/lib/family";
 import type { CalEvent } from "@/lib/ics";
 import { liffUrl } from "@/lib/line/messages";
-import { reviewDate } from "@/lib/promise";
+import { nextReview } from "@/lib/promise";
 import * as repo from "@/lib/repo";
 import { nowIso, taipeiDate } from "@/lib/time";
 import type { CareItem, ChangeDoc, PromiseDoc, RecordDoc } from "@/lib/types";
@@ -89,8 +89,8 @@ export function calendarEvents(input: CalInput, today: string, link: (path: stri
       note: "打開準備清單，看看還有哪些還沒做。", url: link(`/change/${ch.id}`), alarmHours: DAY_BEFORE_9AM,
     });
   }
-  for (const p of input.promises) {
-    const d = reviewDate(p.signedOn);
+  for (const p of repo.latestPromisePerPet(input.promises)) {
+    const d = nextReview(p);
     if (d < week) continue;
     out.push({
       uid: `promise-${p.id}@congciyouni`, date: d, title: `回顧為${p.petName}簽的飼養承諾書`,
@@ -113,6 +113,10 @@ export async function calendarFor(uid: string, today = taipeiDate()) {
       for (const rec of await repo.listRecords(owner, p.id)) input.visits.push({ rec, petName: p.name, path: `/pets/${p.id}/visit${family ? `?f=${family}` : ""}` });
     }
   }
-  [input.changes, input.promises] = await Promise.all([repo.listChanges(uid), repo.listPromises(uid)]);
+  // 生活變動和承諾回顧：離開的毛孩不放（還沒養、沒選毛孩的照放）
+  const gone = new Set((await repo.listPets(uid)).filter((p) => p.status === "已離開").map((p) => p.id));
+  const [changes, promises] = await Promise.all([repo.listChanges(uid), repo.listPromises(uid)]);
+  input.changes = changes.filter((c) => !gone.has(c.petId));
+  input.promises = promises.filter((p) => !gone.has(p.petId));
   return calendarEvents(input, today, liffUrl);
 }

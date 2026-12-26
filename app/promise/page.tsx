@@ -6,6 +6,8 @@ import { currentUid } from "@/lib/auth";
 import { getOwner, isDemo, listPets, listPromises } from "@/lib/repo";
 import { fmtDate } from "@/lib/time";
 
+export const metadata = { title: "飼養承諾書" };
+
 export const dynamic = "force-dynamic";
 
 /** 飼養承諾書：養之前（或剛接回家）把「照顧一輩子」寫下來，先想好緊急照顧人和備案。不用登入也能簽、能列印。 */
@@ -25,13 +27,15 @@ export default async function PromisePage({ searchParams }: { searchParams: Prom
             {promises.map((p) => (
               <Link className="item" key={p.id} href={`/promise/${p.id}`}>
                 <div className="grow"><b>{p.petName}</b>　<span className="small muted">{fmtDate(p.at)} 簽署</span></div>
-                <Badge tone={p.backup?.agreed ? "good" : "warn"}>{p.backup?.agreed ? "有緊急照顧人" : "還缺緊急照顧人"}</Badge>
+                {pets.some((x) => x.id === p.petId && x.status === "已離開")
+                  ? <Badge tone="good">陪牠走完了</Badge>
+                  : <Badge tone={p.backup?.agreed ? "good" : "warn"}>{p.backup?.agreed ? "有緊急照顧人" : p.backup ? `還沒問過${p.backup.name}` : "還缺緊急照顧人"}</Badge>}
               </Link>
             ))}
           </div>
         </section>
       )}
-      <PromiseForm pets={alive} signerName={owner && !isDemo(owner.uid) ? owner.displayName : ""} initialPet={pet} canSave={Boolean(uid && !isDemo(uid))} />
+      <PromiseForm pets={alive} signerName={owner && !isDemo(owner.uid) ? owner.displayName : ""} initialPet={pet} canSave={Boolean(uid && !isDemo(uid))} demo={Boolean(uid && isDemo(uid))} />
     </>
   );
 }

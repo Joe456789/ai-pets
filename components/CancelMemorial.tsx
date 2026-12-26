@@ -22,7 +22,7 @@ export function CancelMemorial({ id, name, back }: { id: string; name: string; b
     <section className="card stack danger-card">
       <b>確定要取消{name}的 3D 嗎？</b>
       <p className="small">會刪掉這次上傳的照片，取消後沒辦法復原。想再做的話，要重新上傳照片。</p>
-      {error && <p className="error-box">{error}</p>}
+      {error && <p className="error-box" role="alert">{error}</p>}
       <div className="row" style={{ gap: 8 }}>
         <button type="button" className="btn danger" disabled={busy} onClick={run}>{busy ? "取消中…" : "確定取消"}</button>
         <button type="button" className="btn" disabled={busy} onClick={() => setOpen(false)}>不要取消</button>

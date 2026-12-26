@@ -6,10 +6,14 @@ import { SignInCard } from "@/components/Gate";
 import { Badge, Notice, PageHead, PetAvatar } from "@/components/ui";
 import { currentUid } from "@/lib/auth";
 import { dueLabel } from "@/lib/care";
-import { getFamily } from "@/lib/family";
+import { DEMO_PREVIEW, getFamily } from "@/lib/family";
 import { ageYears } from "@/lib/records";
-import { listCare, listPets, listRecords } from "@/lib/repo";
+import { ageShort } from "@/lib/visit";
+import { DEMO_UID, isDemo, listCare, listPets, listRecords } from "@/lib/repo";
 import { taipeiDate } from "@/lib/time";
+import type { FamilyDoc } from "@/lib/types";
+
+export const metadata = { title: "家人的毛孩" };
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +23,11 @@ const slash = (d: string) => (d ? d.replaceAll("-", "/") : "日期不清楚");
 export default async function FamilyView({ params }: { params: Promise<{ id: string }> }) {
   const uid = await currentUid();
   if (!uid) return <SignInCard what="看家人的毛孩" />;
-  const f = await getFamily((await params).id);
+  const id = (await params).id;
+  const preview = id === DEMO_PREVIEW && isDemo(uid);
+  const f: FamilyDoc | null = preview
+    ? { id, ownerUid: DEMO_UID, ownerName: "示範飼主", memberUid: uid, memberName: "姊姊", at: "" }
+    : await getFamily(id);
   if (!f || f.memberUid !== uid) notFound();
   const today = taipeiDate();
   const [pets, care] = await Promise.all([listPets(f.ownerUid), listCare(f.ownerUid)]);
@@ -28,8 +36,9 @@ export default async function FamilyView({ params }: { params: Promise<{ id: str
   const owner = f.ownerName || "家人";
   return (
     <>
+      {preview && <p className="notice" style={{ marginBottom: 14 }}>這是示範：被邀請的家人打開時，會看到這個畫面（家人只能看，不能修改）。</p>}
       <PageHead title={`${owner}的毛孩`} sub={`你和${owner}一起照顧。驅蟲、疫苗和回診前一天，你也會收到 LINE 提醒。`} />
-      {alive.length === 0 && <p className="card empty">{owner}還沒有新增毛孩。</p>}
+      {alive.length === 0 && <p className="card empty">{pets.length ? `${owner}的毛孩都已經離開了。謝謝你一起陪過牠們。` : `${owner}還沒有新增毛孩。`}</p>}
       <div className="stack">
         {alive.map((p) => {
           const age = ageYears(p);
@@ -42,7 +51,7 @@ export default async function FamilyView({ params }: { params: Promise<{ id: str
                 <PetAvatar name={p.name} />
                 <div className="grow">
                   <b>{p.name}</b><br />
-                  <span className="small muted">{[p.kind, p.size, p.sex, age !== null ? `${age} 歲` : ""].filter(Boolean).join("・")}</span>
+                  <span className="small muted">{[p.kind, p.size, p.sex, age !== null ? ageShort(p.birth, today) : ""].filter(Boolean).join("・")}</span>
                 </div>
               </div>
               {(p.traits?.length || p.likes || p.habits) ? (
@@ -63,7 +72,7 @@ export default async function FamilyView({ params }: { params: Promise<{ id: str
                       <span>{c.label}</span>
                       <span className="row" style={{ gap: 6 }}>
                         <Badge tone={due.tone === "late" ? "bad" : due.tone === "soon" ? "warn" : "muted"}>{due.text}</Badge>
-                        {(due.tone === "late" || due.tone === "soon") && <ActionButton small label="完成了" run={completeCareAction.bind(null, c.id)} />}
+                        {!preview && (due.tone === "late" || due.tone === "soon") && <ActionButton small label="完成了" run={completeCareAction.bind(null, c.id)} />}
                       </span>
                     </div>
                   );
@@ -82,13 +91,15 @@ export default async function FamilyView({ params }: { params: Promise<{ id: str
                   </div>
                 ))}
               </div>
-              <div><Link className="btn small" href={`/pets/${p.id}/visit?f=${f.id}`}>看診摘要（帶牠看醫生時給醫生看）</Link></div>
+              <div><Link className="btn small" href={preview ? `/pets/${p.id}/visit` : `/pets/${p.id}/visit?f=${f.id}`}>看診摘要（帶牠看醫生時給醫生看）</Link></div>
             </section>
           );
         })}
       </div>
       <div style={{ marginTop: 16 }}><Notice /></div>
-      <div style={{ marginTop: 16 }}><ActionButton small label="不再一起照顧" confirm={`確定不再一起照顧${owner}的毛孩？`} run={removeFamilyAction.bind(null, f.id)} /></div>
+      {preview
+        ? <div style={{ marginTop: 16 }}><Link className="btn small" href="/family">回家人共同照顧</Link></div>
+        : <div style={{ marginTop: 16 }}><ActionButton small label="不再一起照顧" confirm={`確定不再一起照顧${owner}的毛孩？`} run={removeFamilyAction.bind(null, f.id)} /></div>}
     </>
   );
 }

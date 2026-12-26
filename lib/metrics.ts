@@ -37,7 +37,7 @@ export type Metrics = {
   weekly: Count[];
   pets: { alive: number; passed: number };
   assessments: { total: number; verdicts: Count[]; topRisks: Count[] };
-  promises: { total: number; withBackup: number; agreed: number };
+  promises: { total: number; withBackup: number; agreed: number; reviewed: number };
   prepares: number;
   changes: { total: number; levels: Count[]; kinds: Count[]; worried: number };
   care: { items: number; overdue: number };
@@ -113,7 +113,7 @@ export function summarize(s: Snapshot, today = taipeiDate()): Metrics {
     weekly: weeks.map((w) => ({ label: w.slice(5).replace("-", "/"), n: perWeek.get(w) ?? 0 })),
     pets: { alive: pets.filter((p) => p.status === "在世").length, passed: pets.filter((p) => p.status === "已離開").length },
     assessments: { total: assessments.length, verdicts: [...verdicts].map(([label, n]) => ({ label, n })), topRisks: top(risks, 5) },
-    promises: { total: promises.length, withBackup: promises.filter((p) => p.backup).length, agreed: promises.filter((p) => p.backup?.agreed).length },
+    promises: { total: promises.length, withBackup: promises.filter((p) => p.backup).length, agreed: promises.filter((p) => p.backup?.agreed).length, reviewed: promises.filter((p) => p.reviewedOn).length },
     prepares: owners.filter((o) => o.prepare).length,
     changes: { total: changes.length, levels: [...levels].map(([label, n]) => ({ label, n })), kinds: top(kinds, 5), worried: changes.filter((c) => c.answers.worry === "很擔心").length },
     care: { items: care.length, overdue: care.filter((c) => c.nextDue < today).length },

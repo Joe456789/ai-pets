@@ -1,9 +1,10 @@
 :root {
+  color-scheme: only light;
   --paper: #f8f3ea;
   --card: #fffdf9;
   --ink: #2b2925;
   --ink-2: #5f5a52;
-  --ink-3: #8a847a;
+  --ink-3: #6f6a61; /* 小字也要讀得清楚：在米色底上對比 4.8:1（原本 #8a847a 只有 3.4:1） */
   --line: #e6ddcd;
   --rose: #b5523b;
   --rose-deep: #8e3b28;
@@ -78,30 +79,91 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .notice { background: var(--butter-soft); border-left: 3px solid var(--butter); padding: 9px 12px; font-size: 13px; line-height: 1.6; border-radius: 0 8px 8px 0; color: #4f3d12; }
 .ai-tag { font-size: 11.5px; font-weight: 700; letter-spacing: .04em; color: var(--rose); }
 .error-box { background: var(--rose-soft); color: var(--rose-deep); border-radius: 8px; padding: 8px 12px; font-size: 14px; }
+.care-item { flex-wrap: wrap; }
+.care-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.care-actions.open { flex-basis: 100%; }
+.care-panel { flex-basis: 100%; display: grid; gap: 8px; padding-top: 4px; border-top: 1px dashed var(--line); }
+@media (max-width: 560px) { .care-actions { flex-basis: 100%; } }
+/* 「接下來的照顧」每一列點了就到照顧日曆或醫療紀錄：整列可以點，但看起來還是清單 */
+.upcoming-row { text-decoration: none; color: inherit; padding: 4px 6px; margin: 0 -6px; border-radius: 8px; min-height: 36px; }
+.upcoming-row:hover, .upcoming-row:focus-visible { background: var(--paper); }
+/* 清單項目底下的「簽承諾書 →」：字小，但手指要點得到（至少 36px 高） */
+.prep-link { display: inline-block; padding: 8px 0; margin: -4px 0 -8px; }
+.start-now { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 14px; background: var(--rose-soft); }
+.start-steps .item { gap: 12px; }
+.step-no { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--paper); color: var(--rose-deep); font: 900 13px var(--serif); }
+.score-diff { margin-left: 6px; font-size: 12.5px; padding: 1px 7px; border-radius: 999px; }
+.score-diff.up { background: var(--moss-soft); color: #234539; }
+.score-diff.down { background: var(--paper); color: var(--ink-2); }
 .ok-box { background: var(--moss-soft); color: #234539; border-radius: 8px; padding: 8px 12px; font-size: 14px; }
 .field { display: grid; gap: 5px; font-size: 14px; color: var(--ink-2); }
 .field input, .field select, .field textarea { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; color: var(--ink); width: 100%; }
 .field textarea { min-height: 96px; resize: vertical; }
+/* iPhone（Safari 和 LINE 裡）點到小於 16px 的輸入框會自動放大畫面，放大後常常縮不回來、按鈕跑到畫面外。
+   手機上輸入框一律 16px。 */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea { font-size: 16px !important; }
+}
 .list { display: grid; gap: 10px; }
 .item { display: flex; align-items: center; gap: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; text-decoration: none; }
 .item:hover { border-color: var(--ink-3); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.photo-pick { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.photo-pick label.btn { position: relative; cursor: pointer; }
+.photo-pick label.btn:has(input:focus-visible) { outline: 2px solid var(--rose); outline-offset: 2px; }
 .avatar { width: 52px; height: 52px; flex: none; border-radius: 50%; object-fit: cover; background: var(--rose-soft); display: grid; place-items: center; font: 900 20px var(--serif); color: var(--rose-deep); }
 .grow { flex: 1; min-width: 0; }
 .empty { text-align: center; padding: 26px 16px; color: var(--ink-2); }
 
 /* 首頁 */
-.hero { padding: 36px 0 22px; }
-.hero h1 { font: 900 40px/1.25 var(--serif); letter-spacing: .02em; }
-.hero p { color: var(--ink-2); font-size: 17px; margin-top: 12px; max-width: 560px; }
-.journey { display: grid; gap: 12px; margin-top: 22px; }
-.step { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 18px 18px 18px 64px; text-decoration: none; display: block; }
-.step:hover { border-color: var(--rose); }
+/* 首頁（2026-12-26 改版：左邊文字、右邊三支手機畫面；手機上畫面排在文字下面） */
+.home-hero { display: grid; grid-template-columns: 1fr 300px; gap: 28px; align-items: center; padding: 34px 0 10px; }
+.home-eyebrow { display: inline-block; font-size: 13px; font-weight: 700; color: var(--rose-deep); background: var(--rose-soft); padding: 3px 12px; border-radius: 999px; letter-spacing: .04em; }
+.home-hero h1 { font: 900 42px/1.22 var(--serif); letter-spacing: .02em; margin-top: 14px; }
+.home-lead { color: var(--ink-2); font-size: 16.5px; margin-top: 12px; }
+.home-cta { margin-top: 20px; gap: 10px; }
+.home-note { margin-top: 10px; }
+.btn.primary-soft { background: var(--ink); border-color: var(--ink); color: #fff; }
+.btn.primary-soft:hover { background: #000; }
+.home-phones { position: relative; display: flex; justify-content: center; align-items: center; height: 420px; }
+.phone { width: 150px; aspect-ratio: 9 / 18.5; border-radius: 26px; border: 6px solid var(--ink); background: var(--ink); overflow: hidden; box-shadow: 0 18px 40px rgba(43, 41, 37, .22); flex: none; }
+.phone img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.phone.side { transform: scale(.86); opacity: .96; }
+.phone.side:first-child { margin-right: -54px; transform: scale(.86) rotate(-5deg); }
+.phone.side:last-child { margin-left: -54px; transform: scale(.86) rotate(5deg); }
+.phone.front { position: relative; z-index: 1; width: 168px; }
+.home-stats { list-style: none; margin: 22px 0 0; padding: 14px 6px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; text-align: center; }
+.home-stats b { display: block; font: 900 24px/1.2 var(--serif); color: var(--rose); }
+.home-stats span { font-size: 12.5px; color: var(--ink-2); }
+.home-h2 { font: 900 22px/1.4 var(--serif); margin-top: 34px; }
+.journey { display: grid; gap: 12px; margin-top: 14px; }
+.step { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 18px 18px 18px 64px; display: block; }
 .step-n { position: absolute; left: 16px; top: 18px; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font: 900 15px var(--serif); color: #fff; background: var(--rose); }
 .step.mid .step-n { background: var(--moss); }
 .step.end .step-n { background: var(--dusk); }
-.step h2 { font: 900 19px/1.4 var(--serif); }
+.step h2, .step h3 { font: 900 19px/1.4 var(--serif); margin: 0; }
 .step .tag { font-size: 12.5px; color: var(--ink-3); letter-spacing: .08em; }
 .step p { color: var(--ink-2); font-size: 14.5px; margin-top: 4px; }
+.step-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.step-links .chip { text-decoration: none; color: var(--ink); }
+.step-links .chip:hover { border-color: var(--rose); color: var(--rose-deep); }
+.home-how { margin-top: 26px; }
+.home-how ol { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; counter-reset: how; }
+.home-how li { counter-increment: how; position: relative; padding-left: 38px; }
+.home-how li::before { content: counter(how); position: absolute; left: 0; top: 1px; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--rose-soft); color: var(--rose-deep); font: 900 13px var(--serif); }
+.home-how b { display: block; }
+.home-how span { font-size: 14px; color: var(--ink-2); }
+@media (max-width: 680px) {
+  .home-hero { grid-template-columns: 1fr; gap: 6px; padding-top: 22px; }
+  .home-hero h1 { font-size: 34px; }
+  .home-phones { height: 330px; margin-top: 8px; }
+  .phone { width: 118px; border-width: 5px; border-radius: 22px; }
+  .phone.front { width: 134px; }
+  .phone.side:first-child { margin-right: -40px; }
+  .phone.side:last-child { margin-left: -40px; }
+  .home-stats { grid-template-columns: repeat(2, 1fr); row-gap: 12px; }
+  .home-cta .btn { flex: 1 1 auto; }
+}
 
 /* 評估問卷 */
 .quiz-progress { height: 6px; background: var(--line); border-radius: 999px; overflow: hidden; margin: 6px 0 18px; }
@@ -144,6 +206,7 @@ ul.points { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 .spend { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
 .spend div { background: #f6f1e6; border-radius: 12px; padding: 10px 12px; }
 .spend b { display: block; font: 900 20px var(--serif); }
+.spend b small { font: 500 12px var(--sans, inherit); color: var(--ink-2); }
 .thumb { width: 64px; height: 64px; border-radius: 8px; object-fit: cover; border: 1px solid var(--line); }
 
 /* 紀念 */
@@ -203,8 +266,8 @@ fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
 fieldset.field legend { padding: 0; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 @media (max-width: 520px) { .grid2 { grid-template-columns: 1fr; } }
-.check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; color: var(--ink-2); }
-.check input { margin-top: 5px; }
+.check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; color: var(--ink-2); cursor: pointer; padding: 4px 0; }
+.check input { margin-top: 2px; width: 18px; height: 18px; flex: none; accent-color: var(--rose); }
 .section-title { font: 900 18px var(--serif); margin: 0 0 10px; }
 .lesson-points { gap: 10px; font-size: 16px; }
 .choice:disabled { cursor: default; }
@@ -219,7 +282,6 @@ fieldset.field legend { padding: 0; }
 .next-visit { display: inline-block; margin-top: 4px; padding: 1px 8px; border-radius: 999px; background: var(--moss-soft); color: var(--moss); font-size: 13px; }
 
 @media (max-width: 520px) {
-  .hero h1 { font-size: 32px; }
   .site-nav a { padding: 3px 7px; font-size: 13.5px; }
 }
 
@@ -262,17 +324,26 @@ fieldset.field legend { padding: 0; }
 .promise-box { background: var(--paper); border-radius: 12px; padding: 10px 12px; }
 .promise-note { font-family: var(--serif); font-size: 17px; color: var(--rose-deep); }
 .promise-sign { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+/* 列印：A4，四邊留白，不會貼著紙邊 */
+@page { size: A4; margin: 14mm 14mm 16mm; }
 @media print {
   .site-head, .site-foot, .tabbar, .offline-flag, .no-print, .notice, nextjs-portal { display: none !important; }
   body { background: #fff; }
   .wrap { max-width: none; padding: 0; }
   .card { border-color: #ccc; break-inside: avoid; }
+  /* 分數圈、六個面向的長條、標籤是用底色畫的，列印時也要印出來 */
+  .ring, .ring::before, .dim-bar, .dim-bar span, .badge, .readiness-change { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* 評估報告：試算的切換按鈕不用印，花費表每一列不要被切開 */
+  .tabs[role="tablist"] { display: none; }
+  .cost-lines tr { break-inside: avoid; }
 }
 
 /* 養前準備清單 */
 .prep-money { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .prep-money > div { background: var(--paper); border-radius: 12px; padding: 10px 12px; display: grid; }
-.prep-money b { font: 900 19px/1.3 var(--serif); }
+.prep-money b { font: 900 19px/1.3 var(--serif); align-self: end; }
+/* 開始養的花費是一段範圍，放一整排才不會斷行 */
+.prep-money > div:first-child { grid-column: 1 / -1; }
 .prep-phase { font: 900 16px var(--serif); color: var(--moss); margin: 6px 0 0; }
 .prep-item.done .grow { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--ink-3); }
 
@@ -338,7 +409,18 @@ fieldset.field legend { padding: 0; }
   .print-only { display: block; }
   .visit-sheet { border: 0; padding: 0; box-shadow: none; }
   .visit-entry { break-inside: avoid; }
+  /* 準備清單很長，整張卡片可以跨頁，只有每一項不要被切開 */
+  .card.prep-card { break-inside: auto; }
+  .prep-item, .prep-phase { break-inside: avoid; break-after: avoid-page; }
+  .prep-item { break-after: auto; }
 }
 
 /* 複製網址的欄位（行事曆訂閱） */
 .copy-field { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: 13px; color: var(--ink); }
+
+/* 飼養前評估：跟上次比 */
+.readiness-change { margin-top: 14px; padding: 10px 12px; border-radius: 12px; background: var(--paper); display: grid; gap: 4px; }
+.readiness-change.up { background: var(--moss-soft); }
+.readiness-change.up b { color: var(--moss); }
+.readiness-change ul { margin: 0; padding-left: 18px; font-size: 14px; }
+

@@ -118,6 +118,19 @@ export async function seedDemo() {
   };
   await db.set(`owners/${uid}/assessments/${assessment.id}`, assessment);
   void lifetimeCost(costProfileOf(result.fit));
+  // 兩個月前第一次做：還沒有預備金、也還沒想過誰能幫忙。打開上面那份會看到「比上次多了幾分」。
+  const firstAnswers: AssessAnswers = { ...answers, fund: "沒有", backup: "還沒想過" };
+  const firstResult = assessReadiness(firstAnswers);
+  const first: AssessmentDoc = {
+    id: "demo-assess-0", at: iso(-480), answers: firstAnswers, result: firstResult,
+    report: {
+      summary: `你的準備度是「${firstResult.verdict}」。最需要先處理的是緊急預備金和臨時能幫忙的人。`,
+      strengths: ["你養過貓狗，知道日常照顧要花多少心力。"],
+      prepare: ["先存一筆醫療預備金。", "想好你生病、出差時誰能幫忙照顧。", "先請房東同意，最好寫在租約上。"],
+      ifNotReady: ["這兩件事準備好再做一次評估，看看哪裡進步了。"],
+    },
+  };
+  await db.set(`owners/${uid}/assessments/${first.id}`, first);
 
   // 生活變動檢查：麻糬一個多月後要搬家，新房東還沒確認。
   const changeAnswers: ChangeAnswers = { petKind: "貓", change: "搬家", when: "一到三個月", date: day(40), detail: "還不確定", helper: "朋友", worry: "有點擔心", note: "新家離公司比較近，但還沒問房東能不能養貓。" };
@@ -134,7 +147,7 @@ export async function seedDemo() {
     items: ["lifelong", "never-abandon", "vet", "register", "neuter", "company", "change", "goodbye"],
     backup: { name: "姊姊", relation: "家人", contact: "", agreed: true },
     fallbacks: ["先請家人或朋友暫時幫忙", "做一次「生活變動檢查」找方法"],
-    note: "歡迎回家。以後不管搬到哪裡，都會帶著你。", signedOn: day(-398), at: iso(-398),
+    note: "歡迎回家。以後不管搬到哪裡，都會帶著你。", signedOn: day(-398), reviewedOn: day(-33), at: iso(-398),
   };
   await db.set(`owners/${uid}/promises/${promise.id}`, promise);
 

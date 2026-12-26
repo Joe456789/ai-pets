@@ -2,6 +2,8 @@ import Link from "next/link";
 import { Badge, PageHead } from "@/components/ui";
 import { ASSESS_BASIS, CHANGE_BASIS, SOURCES, type Basis, type Strength } from "@/lib/evidence";
 
+export const metadata = { title: "評估的依據" };
+
 const TONE: Record<Strength, string> = { 研究: "good", 指引: "good", 法規: "good", 常識: "muted" };
 const num = new Map(SOURCES.map((s, i) => [s.id, i + 1]));
 

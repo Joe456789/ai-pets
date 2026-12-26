@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { retryMemorialAction, shareMemorialAction } from "@/app/actions";
@@ -6,13 +7,23 @@ import { DemoBanner } from "@/components/Gate";
 import { CancelMemorial } from "@/components/CancelMemorial";
 import { MemorialViewer } from "@/components/MemorialViewer";
 import { RealSizeAr } from "@/components/RealSizeAr";
+import { ShareLink } from "@/components/ShareLink";
 import { TributeEditor } from "@/components/TributeEditor";
-import { currentUid } from "@/lib/auth";
+import { currentUid, signArTicket } from "@/lib/auth";
 import { signedUrl } from "@/lib/media";
 import { poseOf } from "@/lib/pose";
 import { getMemorial, getPet, isDemo, realPhotoOf } from "@/lib/repo";
 
 export const dynamic = "force-dynamic";
+
+/** 分享連結的預覽標題：有正確的分享碼才寫出名字；紀念頁不給搜尋引擎收錄。 */
+export async function generateMetadata({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ t?: string }> }): Promise<Metadata> {
+  const [{ id }, { t }] = await Promise.all([params, searchParams]);
+  const m = await getMemorial(id).catch(() => null);
+  const ok = m && ((m.shareToken && t === m.shareToken) || isDemo(m.uid) || (await currentUid()) === m.uid);
+  const title = ok ? `${m.petName}${m.keepsake ? "的 3D" : "的 3D 紀念"}｜從此有你` : "3D 紀念｜從此有你";
+  return { title: { absolute: title }, robots: { index: false, follow: false }, openGraph: { title, description: "用照片留下牠的樣子：會坐下、握手、睡覺，點一下可以摸摸牠。", siteName: "從此有你", locale: "zh_TW", images: [{ url: "/opengraph-image.png", width: 1200, height: 630 }] } };
+}
 
 export default async function MemorialPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ t?: string }> }) {
   const [{ id }, { t }] = await Promise.all([params, searchParams]);
@@ -21,8 +32,10 @@ export default async function MemorialPage({ params, searchParams }: { params: P
   const uid = await currentUid();
   const owner = uid === m.uid;
   const shared = Boolean(m.shareToken && t && t === m.shareToken);
+  // 示範帳號做好的紀念（虛構資料）大家都能看，讓還沒有紀念的人先看看完成的樣子
+  const example = !owner && isDemo(m.uid) && m.status === "完成";
   // 不是本人、也沒有正確的分享連結，就當作不存在。
-  if (!owner && !shared) notFound();
+  if (!owner && !shared && !example) notFound();
   const editable = owner && !isDemo(m.uid);
   const pet = await getPet(m.uid, m.petId);
   // 分享頁的訪客沒有登入，私人檔案要帶簽章才讀得到。
@@ -39,6 +52,12 @@ export default async function MemorialPage({ params, searchParams }: { params: P
   return (
     <>
       {owner && <DemoBanner uid={m.uid} />}
+      {example && !shared && (
+        <p className="notice row between" style={{ marginBottom: 14 }}>
+          <span>這是示範用的 3D 紀念，資料是虛構的。你的毛孩也可以這樣留下來。</span>
+          <Link className="btn small" href="/memorial">回紀念與告別</Link>
+        </p>
+      )}
       <article className="memorial">
         {m.status === "完成" && m.glb ? (
           <MemorialViewer url={asset(m.glb)} name={m.petName} pose={pose} />
@@ -60,12 +79,23 @@ export default async function MemorialPage({ params, searchParams }: { params: P
           {!keep && m.tributeOk && m.tribute && <p className="tribute">{m.tribute}</p>}
           <div className="row" style={{ marginTop: 16 }}>
             {m.status === "完成" && m.glb && <Link className="btn primary" href={`/memorial/${m.id}/ar${!owner && t ? `?t=${t}` : ""}`}>打開鏡頭，讓{m.petName}陪你</Link>}
-            {m.status === "完成" && m.glb && <RealSizeAr modelUrl={asset(m.glb)} heightCm={m.heightCm} name={m.petName} pose={pose} />}
+            {m.status === "完成" && m.glb && <RealSizeAr modelUrl={asset(m.glb)} heightCm={m.heightCm} name={m.petName} pose={pose} externalHref={`/memorial/${m.id}/ar?k=${encodeURIComponent(signArTicket(m.id))}&openExternalBrowser=1`} />}
             {editable && m.status === "失敗" && <ActionButton label="重新排隊" run={retryMemorialAction.bind(null, m.id)} />}
             {editable && keep && <Link className="btn" href={`/pets/${m.petId}/keep`}>重拍</Link>}
           </div>
         </div>
       </article>
+
+      {example && !shared && (
+        <section className="card stack" style={{ marginTop: 16 }}>
+          <h2 style={{ margin: 0 }}>也想為你的毛孩留下 3D？</h2>
+          <p className="small muted">牠還在身邊的話，可以從「我的毛孩」幫牠拍幾個角度；已經離開的話，用手機裡的照片就可以建立紀念。</p>
+          <div className="row" style={{ gap: 8 }}>
+            <Link className="btn small primary" href="/me">到我的毛孩</Link>
+            <Link className="btn small" href="/memorial/new">建立 3D 紀念</Link>
+          </div>
+        </section>
+      )}
 
       {editable && (
         <div className="stack" style={{ marginTop: 16 }}>
@@ -82,7 +112,7 @@ export default async function MemorialPage({ params, searchParams }: { params: P
             {m.shareToken ? (
               <>
                 <p className="small">有這個連結的人都能看這個紀念頁（不能修改）：</p>
-                <input className="field" readOnly value={shareUrl} style={{ padding: 10, border: "1px solid var(--line)", borderRadius: 10 }} aria-label="分享連結" />
+                <ShareLink url={shareUrl} message={keep ? `這是${m.petName}的 3D，可以轉著看，也能打開鏡頭讓牠出現在身邊：` : `想念${m.petName}的時候，可以來這裡看看牠：`} />
                 <ActionButton small label="關閉分享" run={shareMemorialAction.bind(null, m.id, false)} />
               </>
             ) : (

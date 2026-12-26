@@ -73,9 +73,17 @@ function basicMat(old: THREE.MeshStandardMaterial) {
   return mat;
 }
 
+/** 下載 GLB。手機網路一時不穩（Failed to fetch）時，等一下再試一次，不要馬上顯示「載入失敗」。 */
+async function loadGltf(url: string, tries = 2) {
+  for (let i = 1; ; i++) {
+    try { return await new GLTFLoader().loadAsync(url); }
+    catch (e) { if (i >= tries) throw e; await new Promise((r) => setTimeout(r, 1200)); }
+  }
+}
+
 /** 讀進 GLB、放正、自動建立骨架和蒙皮，回傳可以擺姿勢的模型（身高 1、頭朝 +X、腳底 y=0）。 */
 export async function loadPetModel(url: string, pose: Pose = "站著"): Promise<PetModel> {
-  const gltf = await new GLTFLoader().loadAsync(url);
+  const gltf = await loadGltf(url);
   const { body, extras } = partsOf(gltf.scene);
   const { geo, arr } = body;
   if (pose !== "站著") return restModel(body, extras, pose);
@@ -198,7 +206,7 @@ function restModel(body: Part, extras: Part[], pose: Pose): PetModel {
 export async function realSizeGlb(url: string, standM: number, pose: Pose = "站著"): Promise<ArrayBuffer> {
   const [{ GLTFExporter }, gltf] = await Promise.all([
     import("three/addons/exporters/GLTFExporter.js"),
-    new GLTFLoader().loadAsync(url),
+    loadGltf(url),
   ]);
   const { body, extras } = partsOf(gltf.scene);
   (pose === "站著" ? normalizeRig : normalizeRest)(body.arr, extras.map((p) => p.arr));

@@ -6,6 +6,12 @@ import { currentUid } from "@/lib/auth";
 import { LESSONS, lessonById, quizOf } from "@/lib/lessons";
 import { listProgress } from "@/lib/repo";
 
+/** 每一課的分頁標題就是課名（「生活有變動時｜從此有你」）。 */
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const lesson = lessonById((await params).id);
+  return { title: lesson ? lesson.title : "飼主小學堂" };
+}
+
 export const dynamic = "force-dynamic";
 
 export default async function LessonPage({ params }: { params: Promise<{ id: string }> }) {
@@ -26,6 +32,7 @@ export default async function LessonPage({ params }: { params: Promise<{ id: str
       />
       <section className="card" style={{ marginBottom: 14 }}>
         <ul className="points lesson-points">{lesson.points.map((p) => <li key={p}>{p}</li>)}</ul>
+        {lesson.action && <Link className="btn primary small" href={lesson.action.href} style={{ marginTop: 6 }}>{lesson.action.label}</Link>}
       </section>
       <Quiz lessonId={lesson.id} q={quiz.q} options={quiz.options} before={prev ? prev.correct : undefined} />
       {after && (

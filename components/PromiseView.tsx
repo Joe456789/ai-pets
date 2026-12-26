@@ -1,10 +1,10 @@
-import { PROMISES, reviewDate } from "@/lib/promise";
+import { nextReview, PROMISES } from "@/lib/promise";
 import type { PromiseDoc } from "@/lib/types";
 
 const slash = (d: string) => d.replaceAll("-", "/");
 
 /** 承諾書本身：可以列印（列印時只印這一張）。 */
-export function PromiseView({ p }: { p: Pick<PromiseDoc, "petName" | "signer" | "items" | "backup" | "fallbacks" | "note" | "signedOn"> }) {
+export function PromiseView({ p }: { p: Pick<PromiseDoc, "petName" | "signer" | "items" | "backup" | "fallbacks" | "note" | "signedOn" | "reviewedOn"> }) {
   const items = PROMISES.filter((x) => p.items.includes(x.key));
   return (
     <article className="card promise-sheet">
@@ -33,7 +33,7 @@ export function PromiseView({ p }: { p: Pick<PromiseDoc, "petName" | "signer" | 
         <span>簽名：<b>{p.signer}</b></span>
         <span>日期：{slash(p.signedOn)}</span>
       </div>
-      <p className="tiny">每年回來看一次：下次回顧 {slash(reviewDate(p.signedOn))}</p>
+      <p className="tiny">每年回來看一次：{p.reviewedOn ? `上次回顧 ${slash(p.reviewedOn)}，` : ""}下次回顧 {slash(nextReview(p))}</p>
     </article>
   );
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CareItem, PetDoc, RecordDoc } from "@/lib/types";
-import { ageText, buildVisit, VISITS_SHOWN } from "@/lib/visit";
+import { ageShort, ageText, buildVisit, VISITS_SHOWN } from "@/lib/visit";
 
 const TODAY = "2026-12-25";
 const pet: PetDoc = { id: "p1", name: "麻糬", kind: "狗", size: "中型", sex: "母", birth: "2023-10", neutered: true, status: "在世", createdAt: "2024-01-01T00:00:00Z" };
@@ -21,6 +21,13 @@ describe("看診摘要：年紀", () => {
     expect(ageText("2026-05", TODAY)).toBe("約 7 個月");
     expect(ageText(undefined, TODAY)).toBe("");
     expect(ageText("2027-03", TODAY)).toBe("");
+  });
+
+  it("清單上的短版：滿一歲寫幾歲，不到一歲寫幾個月，不寫「0 歲」", () => {
+    expect(ageShort("2023-10", TODAY)).toBe("3 歲");
+    expect(ageShort("2026-05", TODAY)).toBe("7 個月");
+    expect(ageShort(TODAY.slice(0, 7), TODAY)).toBe("未滿 1 個月");
+    expect(ageShort(undefined, TODAY)).toBe("");
   });
 });
 

@@ -16,6 +16,8 @@ export type OwnerDoc = {
   lessonPushed?: string[];
   /** 最近一次主動推課的日期（2026-11-20），兩次之間至少隔 7 天。 */
   lessonPushedAt?: string;
+  /** 飼主關掉了小學堂的主動推播（照顧、回診提醒照常傳）。自己打「小學堂」還是有。 */
+  lessonOff?: boolean;
   /** 手機行事曆的私人訂閱網址用的 token（lib/calendar.ts）；重新產生時換掉。 */
   calToken?: string;
 };
@@ -202,6 +204,8 @@ export type PromiseDoc = {
   note: string;
   /** 簽署日（台灣日期 2026-12-25）。 */
   signedOn: string;
+  /** 最近一次回顧、確認內容都還適用的日子；下一次回顧從這天再算一年。 */
+  reviewedOn?: string;
   at: string;
 };
 

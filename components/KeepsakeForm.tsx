@@ -294,7 +294,7 @@ export function KeepsakeForm({ petId, name }: { petId: string; name: string }) {
         </div>
       )}
 
-      {error && <p className="error-box">{error}</p>}
+      {error && <p className="error-box" role="alert">{error}</p>}
       {problems.length > 0 && (
         <div className="notice stack" style={{ gap: 6 }}>
           <b>有 {problems.length} 張要重拍</b>

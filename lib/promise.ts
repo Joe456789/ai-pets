@@ -69,3 +69,5 @@ export function promiseGaps(p: Pick<PromiseDoc, "backup" | "fallbacks" | "items"
 
 /** 下一次回顧日（一年後）。提醒在前一天推。 */
 export const reviewDate = (signedOn: string) => addMonths(signedOn, 12);
+/** 這份承諾書的下一次回顧：回顧過的從回顧那天算，沒有的從簽署日算。 */
+export const nextReview = (p: Pick<PromiseDoc, "signedOn" | "reviewedOn">) => reviewDate(p.reviewedOn ?? p.signedOn);

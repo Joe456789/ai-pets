@@ -9,12 +9,13 @@ describe("家人共同照顧：邀請", () => {
   it("接受邀請後，雙方都看得到；同一個人再按一次不會多一筆", async () => {
     const inv = await createInvite("owner", "小明");
     const r = await acceptInvite(inv.id, "mom", "媽媽");
-    expect(r.ok).toBe(true);
+    expect(r.ok && r.isNew).toBe(true);
     expect((await listFamily("owner")).map((f) => f.memberName)).toEqual(["媽媽"]);
     expect((await listCaring("mom")).map((f) => f.ownerName)).toEqual(["小明"]);
     expect(await isFamily("owner", "mom")).toBe(true);
     expect(await isFamily("owner", "stranger")).toBe(false);
-    expect((await acceptInvite(inv.id, "mom", "媽媽")).ok).toBe(true);
+    const again = await acceptInvite(inv.id, "mom", "媽媽");
+    expect(again.ok && !again.isNew).toBe(true); // 重複打開不算新加入，不會再通知飼主
     expect(await listFamily("owner")).toHaveLength(1);
   });
   it("用過的連結別人不能再用；過期、自己的連結、不存在的連結都不行", async () => {

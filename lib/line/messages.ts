@@ -69,10 +69,10 @@ export function card(opts: { alt: string; head: string; tone?: "rose" | "moss"; 
 }
 
 export const WELCOME =
-  "歡迎來到「從此有你」。\n\n從決定要不要養、照顧牠一輩子，到最後好好說再見，我們都陪著你。\n\n・飼養前評估：先想清楚時間、經濟、住處和家人\n・生活變動檢查：搬家、懷孕、出國時，幫你一步步準備\n・照顧日曆：驅蟲、疫苗、健檢，前一天用 LINE 提醒\n・飼主小學堂：依毛孩的月齡和季節，在對的時候上對的課\n・醫療單據：拍下看診單據，AI 幫你整理成紀錄\n・紀念與告別：用照片為離開的牠做一個 3D 紀念\n\n從下方選單開始，隨時打「說明」可以看使用說明。";
+  "歡迎來到「從此有你」。\n\n從決定要不要養、照顧牠一輩子，到最後好好說再見，我們都陪著你。\n\n【相遇之前】\n・飼養前評估：先想清楚時間、經濟、住處和家人\n・養前準備清單、飼養承諾書：決定要養，就好好準備，也先說好臨時不能照顧時誰接手\n\n【相守的日子】\n・照顧日曆：驅蟲、疫苗、健檢，前一天用 LINE 提醒\n・醫療單據：拍下看診單據，AI 照原文整理成紀錄；換醫院時打開看診摘要\n・家人共同照顧：邀請家人一起看紀錄、一起收到提醒\n・生活變動檢查：搬家、懷孕、出國時，幫你一步步準備\n・飼主小學堂：依毛孩的月齡和季節，在對的時候上對的課\n\n【好好說再見】\n・紀念與告別：用照片為牠做一個 3D 紀念\n\n從下方選單開始：還在考慮要不要養，先做飼養前評估；已經在養了，先新增你的毛孩。隨時打「說明」可以看使用說明。";
 
 export const HELP =
-  "使用說明\n\n【飼養前評估】回答 15 個問題，得到準備度報告和一輩子花費的粗估。\n【養前準備清單】決定要養了，接回家前、第一週、第一個月要做的事和花費。打「準備清單」。\n【飼養承諾書】寫下照顧一輩子的承諾，先說好緊急時誰能接手，每年提醒你回顧。打「承諾書」。\n【生活變動檢查】已經在養的人，遇到搬家、懷孕、出國、工作變忙時做，拿到分階段的準備清單；填了日期會在前一週提醒你。也可以直接在聊天室打「我要搬家」。\n【我的毛孩】新增或編輯毛孩，每隻都有醫療紀錄。\n【拍醫療單據】選毛孩後傳單據照片，AI 照原文整理，確認後才存檔；有回診日會在前一天提醒你。\n【看診摘要】換醫院、看新醫生，或家人帶牠去看診時，把基本資料、最近看診、用藥和預防保健整理成一頁給醫生看。打「看診摘要」。\n【照顧日曆】加入驅蟲、疫苗、健康檢查，到期前一天提醒，按「完成了」就幫你算下一次；也可以加到手機行事曆。\n【家人共同照顧】邀請家人或緊急照顧人一起看照顧日曆和紀錄，提醒也會傳給他們。\n【飼主小學堂】依毛孩的月齡排課：疫苗、結紮、老年健檢這類有時機的課，時間到了就推給你；平常每月一課，換季時有季節課。附小測驗，打「小學堂」隨時再來一課。\n【紀念與告別】上傳照片，為離開的毛孩做 3D 紀念。\n\n" + HEALTH_NOTICE;
+  "使用說明\n\n【飼養前評估】回答 15 個問題，得到準備度報告和一輩子花費的粗估；可以用 LINE 傳給一起住的人討論。\n【養前準備清單】決定要養了，接回家前、第一週、第一個月要做的事和花費，也能傳給家人分工。打「準備清單」。\n【飼養承諾書】寫下照顧一輩子的承諾，先說好緊急時誰能接手，每年提醒你回顧。打「承諾書」。\n【生活變動檢查】已經在養的人，遇到搬家、懷孕、出國、工作變忙時做，拿到分階段的準備清單；填了日期會在前一週提醒你。也可以直接在聊天室打「我要搬家」。\n【我的毛孩】新增或編輯毛孩，每隻都有醫療紀錄，存了也可以修改。\n【拍醫療單據】選毛孩後傳單據照片，AI 照原文整理，確認後才存檔；有回診日會在前一天提醒你。\n【看診摘要】換醫院、看新醫生，或家人帶牠去看診時，把基本資料、最近看診、用藥和預防保健整理成一頁給醫生看。打「看診摘要」；打「回診」看接下來的回診日。\n【照顧日曆】加入驅蟲、疫苗、健康檢查，到期前一天提醒，按「完成了」就幫你算下一次（前幾天做的可以按「改日期」）；回診日也會列在這裡，也可以加到手機行事曆。\n【家人共同照顧】邀請家人或緊急照顧人一起看照顧日曆和紀錄，提醒也會傳給他們；有人加入時會通知你。\n【飼主小學堂】依毛孩的月齡排課：疫苗、結紮、老年健檢這類有時機的課，時間到了就推給你；平常每月一課，換季時有季節課。附小測驗，打「小學堂」隨時再來一課，也可以直接打主題（例如「結紮」「颱風」）；不想收到主動推的課，打「不要推小學堂」（照顧提醒照常）。\n【紀念與告別】上傳照片，為離開的毛孩做 3D 紀念；還沒有紀念的話，可以先看示範的阿福。牠還在身邊時，也可以在「我的毛孩」幫牠留下 3D。\n\n" + HEALTH_NOTICE;
 
 export function linkCard(head: string, note: string, label: string, path: string): LineMessage {
   return card({ alt: head, head, note, buttons: [{ label, uri: liffUrl(path), primary: true }] });
@@ -149,8 +149,10 @@ export function familyVisitCard(r: Pick<ReminderDoc, "text">, f: Pick<FamilyDoc,
   return card({ alt: `${owner}的毛孩：${r.text}`, head: "回診提醒", note: `（${owner}的毛孩）${r.text}`, notice: true, buttons: [{ label: "看照顧資料", uri: liffUrl(`/family/${f.id}`) }] });
 }
 
-export function careDoneText(c: CareItem) {
-  return text(`記下來了：${c.petName}的${c.label}。\n下一次是 ${c.nextDue.replaceAll("-", "/")}，前一天會提醒你。`);
+export function careDoneText(c: CareItem, alreadyOn?: string) {
+  const next = `下一次是 ${c.nextDue.replaceAll("-", "/")}，前一天會提醒你。`;
+  if (alreadyOn) return text(`${alreadyOn.replaceAll("-", "/")} 已經記下完成了：${c.petName}的${c.label}。\n${next}\n\n如果是又做了一次，可以在照顧日曆按「改日期」。`);
+  return text(`記下來了：${c.petName}的${c.label}。\n${next}`);
 }
 
 /** 小學堂卡片：重點加一題測驗，答案直接在聊天室按。 */
@@ -163,6 +165,18 @@ export function lessonCard(l: Lesson, why: string, monthly = false): LineMessage
       ...quiz.options.map((o, i) => ({ label: o.slice(0, 20), data: `a=quiz&l=${l.id}&c=${i}` })),
       { label: "看完整內容", uri: liffUrl(`/learn/${l.id}`) },
     ],
+  });
+}
+
+/** 答完小測驗：說明答案；這課有可以馬上去做的事（評估、照顧日曆、承諾書……）就附上按鈕。 */
+export function quizAnswer(l: Lesson, correct: boolean): LineMessage {
+  const quiz = quizOf(l);
+  const body = `${correct ? "答對了！" : `差一點，答案是「${quiz.options[quiz.answer]}」。`}\n${quiz.why}`;
+  if (!l.action) return text(body, [{ label: "再來一課", data: "a=lesson" }]);
+  return card({
+    alt: body, head: correct ? "答對了！" : "差一點", tone: "moss",
+    note: correct ? quiz.why : body.replace(/^差一點，/, ""),
+    buttons: [{ label: l.action.label, uri: liffUrl(l.action.href), primary: true }, { label: "再來一課", data: "a=lesson" }],
   });
 }
 

@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { changeAction, type ChangeResponse } from "@/app/actions";
+import { callAction } from "@/lib/callAction";
 import { ChangeView } from "@/components/ChangeView";
 import { CHANGE_KINDS, DETAILS, HELPERS, WHEN, WORRIES } from "@/lib/lifeChange";
 import type { ChangeAnswers, PetKind } from "@/lib/types";
@@ -11,13 +12,15 @@ type Draft = Partial<ChangeAnswers> & { petId?: string };
 
 /** 一題一題問：哪隻毛孩 → 什麼變動 → 什麼時候 → 那個變動的細節 → 誰能幫忙 → 擔不擔心 → 補充。 */
 export function ChangeForm({ pets, initialPet, today }: { pets: PetLite[]; initialPet?: string; today: string }) {
-  const first = pets.find((p) => p.id === initialPet);
+  // 從某隻毛孩點進來、或只有一隻毛孩，就不用再問「是哪一隻」
+  const first = pets.find((p) => p.id === initialPet) ?? (pets.length === 1 ? pets[0] : undefined);
   const [a, setA] = useState<Draft>(first ? { petId: first.id, petKind: first.kind } : {});
   const [i, setI] = useState(first ? 1 : 0);
   const [res, setRes] = useState<ChangeResponse | null>(null);
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
-  const total = 7;
+  const skip = first ? 1 : 0;
+  const total = 7 - skip;
   const next = (patch: Draft) => { setA({ ...a, ...patch }); setI(i + 1); };
 
   if (res) {
@@ -35,7 +38,7 @@ export function ChangeForm({ pets, initialPet, today }: { pets: PetLite[]; initi
 
   const submit = () => start(async () => {
     setError("");
-    const r = await changeAction(a as ChangeAnswers & { petId?: string });
+    const r = await callAction(() => changeAction(a as ChangeAnswers & { petId?: string }));
     if (r.ok) setRes(r.data); else setError(r.error);
   });
   const pet = pets.find((p) => p.id === a.petId);
@@ -84,7 +87,7 @@ export function ChangeForm({ pets, initialPet, today }: { pets: PetLite[]; initi
         <div className="field" style={{ marginTop: 12 }}>
           <textarea value={a.note ?? ""} maxLength={300} onChange={(e) => setA({ ...a, note: e.target.value })} placeholder="例如：新房東只接受貓，但我們家是狗" aria-label="想補充的話" />
         </div>
-        {error && <p className="error-box" style={{ marginTop: 10 }}>{error}</p>}
+        {error && <p className="error-box" role="alert" style={{ marginTop: 10 }}>{error}</p>}
         <button className="btn primary block" style={{ marginTop: 14 }} disabled={pending} onClick={submit}>{pending ? "正在整理你的準備清單…" : "看我的準備清單"}</button>
       </>
     );
@@ -93,10 +96,10 @@ export function ChangeForm({ pets, initialPet, today }: { pets: PetLite[]; initi
   return (
     <div className="quiz card">
       <div className="row between small muted">
-        <span>第 {i + 1} 題，共 {total} 題</span>
-        {i > (first ? 1 : 0) && <button className="btn small" onClick={() => setI(i - 1)}>上一題</button>}
+        <span>第 {i + 1 - skip} 題，共 {total} 題{first && pets.length > 1 ? `（${first.name}）` : ""}</span>
+        {i > skip && <button className="btn small" onClick={() => setI(i - 1)}>上一題</button>}
       </div>
-      <div className="quiz-progress" aria-hidden><span style={{ width: `${(i / total) * 100}%` }} /></div>
+      <div className="quiz-progress" aria-hidden><span style={{ width: `${((i - skip) / total) * 100}%` }} /></div>
       {body}
     </div>
   );

@@ -5,6 +5,8 @@ import { parsePrepareQuery } from "@/lib/assessAdvice";
 import { currentUid } from "@/lib/auth";
 import { getPrepare, isDemo } from "@/lib/repo";
 
+export const metadata = { title: "養前準備清單" };
+
 export const dynamic = "force-dynamic";
 
 /** 養前準備清單：決定要養之後，接回家前、第一週、第一個月要做的事和要準備的錢。不用登入也能用。 */

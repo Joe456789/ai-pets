@@ -78,7 +78,7 @@ export function assessReadiness(x: AssessAnswers): ReadinessResult {
 
   const dims: Dimension[] = [
     { key: "time", label: "時間", score: clamp(time), note: `每天獨處 ${x.alone}，能陪玩散步 ${x.activity}，出差旅行${x.travel}` },
-    { key: "money", label: "經濟", score: clamp(money), note: `每月預算 ${x.budget}，預備金${x.fund}` },
+    { key: "money", label: "經濟", score: clamp(money), note: `每月預算 ${x.budget}，${x.fund === "沒有" ? "還沒有預備金" : `預備金 ${x.fund}`}` },
     { key: "home", label: "居住", score: clamp(home), note: `${x.housing}，${x.space}` },
     { key: "family", label: "家庭", score: clamp(family), note: [x.family.length ? x.family.join("、") : "沒有特別需要注意的成員", x.otherPets === "沒有" ? "" : `其他寵物：${x.otherPets}`].filter(Boolean).join("；") },
     { key: "future", label: "未來與動機", score: clamp(future), note: `${x.changes.length ? x.changes.join("、") : "近幾年沒有大變動"}；想養的原因：${x.reason}` },
@@ -132,3 +132,19 @@ export function costProfileOf(fit: ReadinessResult["fit"]): CostProfile {
   if (fit.size === "小型") return "小型犬";
   return "中型犬";
 }
+
+/** 跟上一次評估比：總分差多少、哪些面向變了（只列有變的）。 */
+export type ReadinessChange = { since: string; total: number; dims: { label: string; from: number; to: number }[] };
+
+export function compareReadiness(prev: { at: string; result: ReadinessResult }, cur: ReadinessResult): ReadinessChange {
+  const before = new Map(prev.result.dims.map((d) => [d.key, d.score]));
+  return {
+    since: prev.at,
+    total: cur.total - prev.result.total,
+    dims: cur.dims.flatMap((d) => {
+      const from = before.get(d.key);
+      return from === undefined || from === d.score ? [] : [{ label: d.label, from, to: d.score }];
+    }),
+  };
+}
+
