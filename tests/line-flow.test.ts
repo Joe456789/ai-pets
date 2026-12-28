@@ -197,6 +197,11 @@ describe("LINE 飼主流程", () => {
     await say("麻糬昨天過世了");
     expect(lastText()).toContain("謝謝你陪麻糬走完");
     expect(lastText()).toContain(`/pets/${mochi.id}`);
+    // 直接說名字加「走了」也接得住
+    await say("小黑昨天走了");
+    expect(lastText()).toContain("謝謝你陪小黑走完");
+    await say("吃了藥之後好多了");
+    expect(lastText()).toContain("太好了");
     await say("狗狗昨天走了");
     expect(lastText()).not.toContain("/pets/");
     await say("我的毛孩");

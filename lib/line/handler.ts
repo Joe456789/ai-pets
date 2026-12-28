@@ -310,8 +310,10 @@ async function onText(ctx: Ctx, t: string) {
     );
     return;
   }
-  // 毛孩離開了：先好好回應，不急著推功能
-  if (LOSS_RE.test(t)) {
+  // 毛孩離開了：先好好回應，不急著推功能。直接說名字的（「麻糬昨天走了」）也算
+  const gonePets = new RegExp(GONE).test(t) ? (await repo.listPets(ctx.uid)).filter((p) => p.status === "在世") : [];
+  const namedGone = gonePets.some((p) => p.name && new RegExp(`${p.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[^，。,]{0,6}${GONE}`).test(t));
+  if (LOSS_RE.test(t) || namedGone) {
     // 說得出是哪一隻（名字有出現，或只養一隻）：直接給牠的頁面，準備好了再標成已離開
     const alive = (await repo.listPets(ctx.uid)).filter((p) => p.status === "在世");
     const named = alive.filter((p) => p.name && t.includes(p.name));
@@ -326,6 +328,11 @@ async function onText(ctx: Ctx, t: string) {
   if (HEALTH_RE.test(t)) {
     await ctx.reply(msg.text(`健康狀況我沒辦法判斷，也不建議自行用藥。如果情況持續或變嚴重，請盡快帶牠看獸醫。\n\n看完診可以按「拍醫療單據」，把單據存起來，下次回診就有完整紀錄。\n\n${HEALTH_NOTICE}`,
       [{ label: "拍醫療單據", data: "a=record" }, { label: "看診摘要", text: "看診摘要" }]));
+    return;
+  }
+  // 看完醫生好多了：替他高興，提醒把藥吃完、按時回診
+  if (/好多了|好轉|康復|恢復了|沒事了|痊癒/.test(t)) {
+    await ctx.reply(msg.text("太好了！還是要照醫生說的把藥吃完，有回診日記得帶牠回去；看診單據可以拍下來存在牠的紀錄裡。", [{ label: "拍醫療單據", data: "a=record" }, { label: "回診", text: "回診" }]));
     return;
   }
   // 新功能的關鍵字放在緊急、想放棄、健康之後：那些回應比較重要
